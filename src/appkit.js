@@ -56,7 +56,8 @@ import { WALLET_ONLY_EVM_CHAINS } from "./wallet/walletChains.js";
 // AppKit covers the page with "This app doesn't support your current network",
 // and WalletConnect wallets are never asked to allow Core. It goes last so
 // networks[0] stays what it was.
-const MAINNET_EVM_CHAINS = [...Object.values(CHAIN_KEY_TO_WAGMI_MAINNET), WALLET_ONLY_EVM_CHAINS.core];
+// Polygon and Optimism are there for the Core bridge (coreBridge.js).
+const MAINNET_EVM_CHAINS = [...Object.values(CHAIN_KEY_TO_WAGMI_MAINNET), WALLET_ONLY_EVM_CHAINS.core, WALLET_ONLY_EVM_CHAINS.polygon, WALLET_ONLY_EVM_CHAINS.optimism];
 
 // Real, official Solana mainnet CaipNetwork from Reown's own package —
 // its id ("5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp") is the same genesis hash

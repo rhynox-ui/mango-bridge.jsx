@@ -112,6 +112,8 @@ import { WALLET_ONLY_CHAIN_ORDER, WALLET_ONLY_CHAIN_LABEL, WALLET_ONLY_NATIVE_SY
 import { ARC_USDC, ARC_GAS_RESERVE_USDC } from "./chainData.js";
 import SwapChartPanel from "./SwapChartPanel.jsx";
 import NearIntentsSection from "./NearIntentsSection.jsx";
+import CoreBridgePanel from "./CoreBridgePanel.jsx";
+import { BRIDGE_CHAINS } from "./coreBridge.js";
 import NearSwapPanel from "./NearSwapPanel.jsx";
 import CoreSwapPanel from "./CoreSwapPanel.jsx";
 import { CoreIcon, CoreSpotlight } from "./CoreTokens.jsx";
@@ -3377,12 +3379,13 @@ const DOC_CONTENT = {
   ),
   "bridge-overview": (P, goTo) => (
     <>
-      <p className="mb-2">Mango routes transfers across Ethereum, Base, BNB Chain, Robinhood Chain, Stable, Solana, Arbitrum One, Avalanche, Abstract, HyperEVM, Ink, Plasma, Unichain, and X Layer, automatically selecting the safest available path for a given pair:</p>
+      <p className="mb-2">Mango routes transfers across Ethereum, Base, BNB Chain, Robinhood Chain, Stable, Solana, Arbitrum One, Avalanche, Abstract, HyperEVM, Ink, Plasma, Unichain, X Layer, and Core, automatically selecting the safest available path for a given pair:</p>
       <ul className="list-disc ml-5 mb-2 flex flex-col gap-0.5">
         <li><span className="font-medium" style={{ color: P.textPrimary }}>Circle CCTP</span> for native USDC between Ethereum and Base — no wrapped tokens, burn-and-mint via Circle's own attestation service</li>
         <li><span className="font-medium" style={{ color: P.textPrimary }}>OP Stack canonical bridge</span> for ETH between Ethereum and each of Base, Ink, and Unichain</li>
         <li><span className="font-medium" style={{ color: P.textPrimary }}>Arbitrum canonical bridge</span> for ETH and USDC between Ethereum and Robinhood Chain</li>
         <li><span className="font-medium" style={{ color: P.textPrimary }}>Wormhole</span> for ETH between Ethereum and BNB Chain, both directions</li>
+        <li><span className="font-medium" style={{ color: P.textPrimary }}>Core's official bridge</span>, built on LayerZero, for USDT, USDC and ETH to and from Core</li>
         <li><span className="font-medium" style={{ color: P.textPrimary }}>Relay Protocol</span> for everything else with a verified contract on both sides — cross-asset swaps, any pair without a canonical bridge, and every Solana-involving route (both directions, with its own separate wallet requirement — see <DocLink P={P} onClick={() => goTo("bridge-solana")}>Solana support →</DocLink>)</li>
       </ul>
       <p>A {formatFeePct(DEV_FEE_PCT)}% protocol fee applies to real transfers, sent as its own visible transaction. The app checks for a live route before you're ever asked to confirm — an unsupported pair is never silently faked as a success.</p>
@@ -3405,6 +3408,7 @@ const DOC_CONTENT = {
         <li>Plasma</li>
         <li>Unichain</li>
         <li>X Layer</li>
+        <li>Core — through Core's official bridge, with Ethereum, Base, BNB Chain, Arbitrum One, Avalanche, Polygon and OP Mainnet on the other side</li>
       </ul>
       <p className="mt-2">Each native asset (ETH, AVAX, HYPE, XPL, OKB) always routes through Relay. Beyond that: Ink and Unichain additionally have a real OP Stack canonical bridge for ETH, same protocol as Base (see <DocLink P={P} onClick={() => goTo("bridge-protocols")}>Supported protocols →</DocLink>); Avalanche, Arbitrum One, and Unichain additionally support USDC via Circle CCTP. Abstract, HyperEVM, X Layer, and Plasma have neither yet — Relay only.</p>
     </>
@@ -3462,6 +3466,18 @@ const DOC_CONTENT = {
         <li>Asset minted (or unlocked, on the return trip) on destination chain</li>
       </ol>
       <p className="mb-4"><span className="font-medium" style={{ color: P.textPrimary }}>Example:</span> Ethereum → BNB Chain — ETH becomes Wormhole-wrapped ETH. The reverse direction burns the wrapped ETH and unlocks the original.</p>
+
+      <p className="font-semibold mb-1.5" style={{ color: P.textPrimary }}>Core's official bridge (LayerZero)</p>
+      <p className="mb-2">Core is reached through the same contracts as bridge.coredao.org. Your token is locked on the first chain, a LayerZero message carries the transfer, and Core's version of the token is issued to your own address, one for one. Going back works the other way round.</p>
+      <ul className="list-disc ml-5 mb-2 flex flex-col gap-0.5">
+        <li>USDT and USDC with Ethereum, BNB Chain, Arbitrum One, Avalanche, Polygon (its older USDC.e) and OP Mainnet. USDC only with Base.</li>
+        <li>ETH with Ethereum and Base. It arrives on Core as WETH and is turned back into ETH when it leaves.</li>
+        <li>The bridge fee is paid in the coin of the chain you send from: ETH, BNB, AVAX, POL, or CORE when leaving Core. It is the same whatever the amount, so small transfers cost more in proportion. What isn't used is refunded.</li>
+        <li>If your wallet holds less than 1 CORE, 2 CORE are sent along so you can pay network fees on Core.</li>
+        <li>Leaving Core, a chain can only pay out what has been locked there. Mango shows the available amount and stops a transfer that is over it.</li>
+        <li>Transfers go to your own address only. Smart-contract wallets are not supported on this route, because they may not exist at the same address on the other chain.</li>
+      </ul>
+      <p className="mb-4">Mango follows each transfer until it arrives, and links to its LayerZero page.</p>
 
       <p className="font-semibold mb-1.5" style={{ color: P.textPrimary }}>Relay Protocol</p>
       <p className="mb-2">For chain/asset combinations with no canonical bridge — including direct transfers between Base and Robinhood Chain, cross-asset swaps like BNB for USDC, and every same-chain Swap trade — Mango routes through Relay's solver network.</p>
@@ -3574,8 +3590,9 @@ const DOC_CONTENT = {
       <ul className="list-disc ml-5 mb-3 flex flex-col gap-1">
         <li>memeko limits how many tokens one buy can take. Mango tells you when an amount is over it.</li>
         <li>If the price moves past the slippage you chose, the contract cancels the trade and your funds stay with you, minus the network fee.</li>
-        <li>Core is not in the Bridge tab yet, because none of the bridges Mango routes through serve it. You need CORE on Core before you can trade.</li>
       </ul>
+      <p className="font-medium mb-1" style={{ color: P.textPrimary }}>Bringing funds to Core</p>
+      <p className="mb-3">Trades are paid in CORE. If you have none, open Bridge, choose Core as the destination and send USDT, USDC or ETH from Ethereum, Base, BNB Chain, Arbitrum One, Avalanche, Polygon or OP Mainnet. Then swap what arrives for CORE on the Core tab. See <DocLink P={P} onClick={() => goTo("bridge-protocols")}>Supported protocols →</DocLink></p>
       <DocCallout P={P}>New tokens can lose almost all of their value within minutes. A place on the list is not a recommendation, and descriptions and links come from each token's creator. See <DocLink P={P} onClick={() => goTo("custody")}>Custody →</DocLink></DocCallout>
     </>
   ),
@@ -4063,10 +4080,13 @@ export default function MangoBridge() {
     return validTabs.includes(savedTab) ? savedTab : "core";
   });
   const [coreToken, setCoreToken] = useState(null); // { address } to open on the Core tab
-  function openCore(address) {
-    if (address) setCoreToken({ address });
+  function openCore(address, side = "buy") {
+    if (address) setCoreToken({ address, side });
     setTab("core");
   }
+  // Core has its own bridge and its own form (CoreBridgePanel.jsx), used while
+  // either side of the Bridge tab is Core. `chain` is the other side.
+  const [coreBridge, setCoreBridge] = useState(null); // { chain, out }
   // Which network's launchpad is showing — Robinhood Chain (real, working)
   // or Solana (coming soon). Selected via the same shared
   // NetworkSelectorModal the rest of the app already uses, not a second
@@ -4638,10 +4658,12 @@ export default function MangoBridge() {
   }
   // Core trades with the EVM wallet, whatever chain Bridge / Swap is set to.
   const coreOn = tab === "core";
-  const headerConnected = coreOn ? isConnected : connected;
-  const headerAccount = coreOn ? address : activeAccount;
+  const coreBridgeOn = tab === "bridge" && !!coreBridge;
+  const evmOnly = coreOn || coreBridgeOn;
+  const headerConnected = evmOnly ? isConnected : connected;
+  const headerAccount = evmOnly ? address : activeAccount;
   function handleConnect() {
-    if (coreOn) return openAppKit({ view: "Connect", namespace: "eip155" });
+    if (evmOnly) return openAppKit({ view: "Connect", namespace: "eip155" });
     if (nearSwapOn || nearSendOn || nearOn) {
       openNearConnect();
     } else if (isFromSolana || CHAINS[to]?.isSolana) {
@@ -4666,7 +4688,7 @@ export default function MangoBridge() {
   // (same-chain-irrelevant) "send to another address" section differ
   // between the two tabs — everything else below is shared.
   const isSwapTab = tab === "swap";
-  const nearOn = nearMode && !isSwapTab;
+  const nearOn = nearMode && !isSwapTab && !coreBridgeOn;
   const nearSwapOn = nearSwap && isSwapTab;
   function onSwapChainPick(id) {
     if (id === "core") return setTab("core");
@@ -4675,11 +4697,35 @@ export default function MangoBridge() {
     handleSwapChainChange(id);
   }
   const swapChainOrderWithNear = isMainnet() ? [...swapChainOrder, "near"] : swapChainOrder;
-  const nearSendOn = nearSend && !isSwapTab;
+  const nearSendOn = nearSend && !isSwapTab && !coreBridgeOn;
   // The NEAR wallet signs (Swap on NEAR, Send from NEAR): the header's
   // Connect button and account pill are the NEAR wallet's.
   const nearSigner = nearSwapOn || nearSendOn;
+  /** Core on one side of Bridge; the other side stays if Core's bridge reaches it. */
+  function startCoreBridge(out, other) {
+    setNearMode(false);
+    setNearSend(false);
+    setCoreBridge({ out, chain: BRIDGE_CHAINS[other] ? other : "base" });
+  }
+  /** Leaves Core's form when a side changes to a chain it doesn't reach. */
+  function pickCoreBridgeSide(side, id) {
+    const { chain, out } = coreBridge;
+    const onCoreSide = (side === "from") === out;
+    if (id === "core") return onCoreSide ? undefined : setCoreBridge({ chain, out: !out });
+    if (!onCoreSide && BRIDGE_CHAINS[id]) return setCoreBridge({ chain: id, out });
+    setCoreBridge(null);
+    if (side === "from") {
+      if (!out || id === chain) return onBridgeFromPick(id);
+      if (id !== "near") handleToChange(chain);
+      return onBridgeFromPick(id);
+    }
+    if (out) { if (id === "near") setNearMode(true); else handleToChange(id); return; }
+    handleFromChange(chain);
+    if (id === "near") setNearMode(true);
+    else if (id !== chain) handleToChange(id);
+  }
   function onBridgeFromPick(id) {
+    if (id === "core") return startCoreBridge(true, nearOn ? null : to);
     if (id === "near") {
       setNearMode(false);
       return setNearSend(true);
@@ -4687,7 +4733,10 @@ export default function MangoBridge() {
     setNearSend(false);
     handleFromChange(id);
   }
-  const bridgeFromChainOrderWithNear = isMainnet() ? [...bridgeFromChainOrder, "near"] : bridgeFromChainOrder;
+  const withCore = (order) => (isMainnet() ? ["core", ...order.filter((k) => k !== "core"), "near"] : order);
+  const bridgeFromChainOrderWithNear = withCore(bridgeFromChainOrder);
+  // Polygon and Optimism stay in Core's own lists even when Relay is down.
+  const coreBridgeOrder = (order) => withCore([...order, ...Object.keys(BRIDGE_CHAINS).filter((k) => !order.includes(k))]);
 
   // Real bug fix, user-reported: the top Search button used to fire the
   // exact same open state as the You-receive field's own dropdown (one
@@ -5220,6 +5269,21 @@ export default function MangoBridge() {
       return next;
     });
   }
+  /** A transfer over Core's bridge: listed once sent, complete once it arrives. */
+  function handleCoreBridgeSent({ hash, from: a, to: b, amount: amt, symbol, toSymbol }) {
+    setHistory((prev) => {
+      const next = [{ id: Date.now(), from: a, to: b, amount: amt, symbol, toSymbol, hash, timestamp: Date.now(), status: "pending" }, ...prev];
+      saveJSON("mango:history", next);
+      return next;
+    });
+  }
+  function handleCoreBridgeArrived(hash) {
+    setHistory((prev) => {
+      const next = prev.map((h) => (h.hash === hash ? { ...h, status: "complete" } : h));
+      saveJSON("mango:history", next);
+      return next;
+    });
+  }
   function handleComplete(hash) {
     // Real bug fix, newly reachable now that the Swap tab allows from ===
     // to: building [from]: {...} and [to]: {...} as two separate object-
@@ -5429,7 +5493,7 @@ export default function MangoBridge() {
           ) : headerConnected ? (
             <button
               onClick={() => {
-                if (coreOn || !isFromSolana) { disconnect(); return; }
+                if (evmOnly || !isFromSolana) { disconnect(); return; }
                 if (solanaWallet.address) { solanaWallet.disconnect(); } else { disconnectAppKit({ namespace: "solana" }); }
               }}
               className="flex items-center gap-1.5 pl-2 pr-3 py-1.5 rounded-full text-[12px] font-semibold" style={{ background: P.ctaBg, color: P.ctaText }}>
@@ -5444,7 +5508,7 @@ export default function MangoBridge() {
         </div>
       </div>
 
-      {(tab === "bridge" || tab === "swap") && onWrongNetwork && (
+      {(tab === "bridge" || tab === "swap") && !coreBridgeOn && onWrongNetwork && (
         <div className="flex items-center justify-between gap-3 px-6 py-2.5" style={{ background: "#FCEFD9", borderBottom: "1px solid #F0D9A8" }}>
           <span className="flex items-center gap-2 text-[12.5px]" style={{ color: "#8A5A00" }}>
             <AlertTriangle size={13} /> Wallet is on the wrong network for {CHAINS[from].name}
@@ -5498,6 +5562,7 @@ export default function MangoBridge() {
               openToken={coreToken}
               onConnect={handleConnect}
               onTrade={handleCoreTrade}
+              onBridge={() => { startCoreBridge(false, from); setTab("bridge"); }}
               ChainPicker={ChainDropdown}
               chainOrder={swapChainOrderWithNear}
               onChainPick={(id) => { if (id === "core") return; setTab("swap"); onSwapChainPick(id); }}
@@ -5610,6 +5675,24 @@ export default function MangoBridge() {
               <div className="min-w-0">
               {nearSwapOn ? (
                 <NearSwapPanel P={P} slippageBps={slippageBps} presetToken={nearSwapPreset} searchSignal={nearSearchSignal} TokenIcon={NearTokenIcon} />
+              ) : coreBridgeOn ? (
+                <CoreBridgePanel
+                  P={P}
+                  value={coreBridge}
+                  onChange={setCoreBridge}
+                  onPickFrom={(id) => pickCoreBridgeSide("from", id)}
+                  onPickTo={(id) => pickCoreBridgeSide("to", id)}
+                  onConnect={handleConnect}
+                  onSent={handleCoreBridgeSent}
+                  onArrived={handleCoreBridgeArrived}
+                  onTradeCore={(address) => openCore(address, "sell")}
+                  ChainPicker={ChainDropdown}
+                  fromOrder={coreBridgeOrder(bridgeFromChainOrder)}
+                  toOrder={coreBridgeOrder(bridgeToChainOrder)}
+                  TokenIcon={AssetIcon}
+                  chainName={(k) => CHAINS[k]?.name ?? k}
+                  ethUsd={ASSETS.find((a) => a.symbol === "ETH").price}
+                />
               ) : nearSendOn ? (
                 <NearSendPanel
                   P={P}
@@ -5810,12 +5893,13 @@ export default function MangoBridge() {
                       value={nearOn ? "near" : to}
                       exclude={from}
                       onChange={(id) => {
+                        if (id === "core") return startCoreBridge(false, from);
                         if (id === "near") return setNearMode(true);
                         setNearMode(false);
                         handleToChange(id);
                       }}
                       P={P}
-                      chainOrder={isMainnet() ? [...bridgeToChainOrder, "near"] : bridgeToChainOrder}
+                      chainOrder={withCore(bridgeToChainOrder)}
                     />
                   </div>
                 )}

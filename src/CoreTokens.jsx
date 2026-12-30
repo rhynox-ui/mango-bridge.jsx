@@ -6,6 +6,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronRight, Search, X } from "lucide-react";
+import { TokenETH, TokenUSDC, TokenUSDT } from "@web3icons/react";
+import { CORE_TOKENS } from "./coreBridge.js";
 import { GAIN } from "./theme.js";
 import { isCoreAddress, mergeCoreTokens, searchCoreTokens, sortCoreTokens } from "./coreChain.js";
 import { fetchArcher, fetchBonding, fetchFeatured, searchArcher } from "./coreData.js";
@@ -29,11 +31,16 @@ export function CoreIcon({ size = 18 }) {
   return <img src="/core.png" alt="" className="rounded-full shrink-0" style={{ width: size, height: size }} />;
 }
 /** The token's own picture; its first letter when there is none or it doesn't load. */
+/** USDT, USDC and WETH as Core's bridge issues them, by address. */
+export const BRIDGED = new Map([["USDT", TokenUSDT], ["USDC", TokenUSDC], ["ETH", TokenETH]].map(([k, Icon]) => [CORE_TOKENS[k].address.toLowerCase(), Icon]));
+
 export function CoreTokenLogo({ token, size = 32, P }) {
   const [failed, setFailed] = useState(null);
   if (token.logo && failed !== token.logo) {
     return <img src={token.logo} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(token.logo)} className="rounded-full object-cover shrink-0" style={{ width: size, height: size, background: P.pillBg }} />;
   }
+  const Bridged = BRIDGED.get(token.address?.toLowerCase());
+  if (Bridged) return <span className="rounded-full shrink-0 overflow-hidden" style={{ width: size, height: size }}><Bridged variant="background" size={size} /></span>;
   return <span className="rounded-full shrink-0 flex items-center justify-center font-semibold uppercase" style={{ width: size, height: size, background: P.pillBg, color: P.textSecondary, fontSize: size * 0.42 }}>{token.symbol.slice(0, 1)}</span>;
 }
 export function Change({ value }) {

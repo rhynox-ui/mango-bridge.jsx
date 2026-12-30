@@ -51,7 +51,7 @@ await check("Core is chain 1116, first of the wallet chains, and not a hand-made
 });
 await check("the wallet pop-up knows Core, but does not default to it", () => {
   const src = readFileSync(new URL("../src/appkit.js", import.meta.url), "utf8");
-  assert(/const MAINNET_EVM_CHAINS = \[\.\.\.Object\.values\(CHAIN_KEY_TO_WAGMI_MAINNET\), WALLET_ONLY_EVM_CHAINS\.core\]/.test(src) && /networks: \[\.\.\.MAINNET_EVM_CHAINS, solana\]/.test(src));
+  assert(/const MAINNET_EVM_CHAINS = \[\.\.\.Object\.values\(CHAIN_KEY_TO_WAGMI_MAINNET\), WALLET_ONLY_EVM_CHAINS\.core\b/.test(src) && /networks: \[\.\.\.MAINNET_EVM_CHAINS, solana\]/.test(src));
 });
 await check("a token on the curve is bought on memeko, with the fee kept back and a minimum", async () => {
   const q = await ask();

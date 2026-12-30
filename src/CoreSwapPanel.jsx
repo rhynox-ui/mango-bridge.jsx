@@ -18,7 +18,7 @@ import { config } from "./wagmi.js";
 import { DEV_FEE_PCT, DEV_FEE_WALLET } from "./devFeeWallets.js";
 import { BuySellRow, PillHint, PercentRow, SwapSideCard, TokenPill, FeeRow, DetailsPanel, DetailRow, FootNote } from "./swapUi.jsx";
 import CoreChart from "./CoreChart.jsx";
-import { BondingBar, Change, CoreIcon, CoreTokenLogo, CoreTokenPicker, CORE_ORANGE, Overlay, priceUsd, shortAddress, usdShort } from "./CoreTokens.jsx";
+import { BondingBar, BRIDGED, Change, CoreIcon, CoreTokenLogo, CoreTokenPicker, CORE_ORANGE, Overlay, priceUsd, shortAddress, usdShort } from "./CoreTokens.jsx";
 import { fetchArcher, fetchFeatured, fetchCoreToken, fetchCoreTrades } from "./coreData.js";
 import {
   buildCoreCalls, CORE_CHAIN_ID, CORE_DEFAULT_SLIPPAGE_BPS, CORE_EXPLORER, CORE_GAS_RESERVE, coreProblem, coreSpender, curveResult, DEFAULT_CORE_TOKEN, erc20Abi, isCoreAddress, KIVO_TOKEN, quoteCoreTrade, settledFee,
@@ -207,7 +207,7 @@ function Trades({ P, address }) {
   );
 }
 
-export default function CoreSwapPanel({ P, openToken, onConnect, onTrade, ChainPicker, chainOrder, onChainPick }) {
+export default function CoreSwapPanel({ P, openToken, onConnect, onTrade, onBridge, ChainPicker, chainOrder, onChainPick }) {
   const { address: account } = useAccount();
   const [address, setAddress] = useState(() => openToken?.address ?? linkedToken() ?? DEFAULT_CORE_TOKEN);
   const { token, about, status } = useCoreToken(address);
@@ -226,8 +226,10 @@ export default function CoreSwapPanel({ P, openToken, onConnect, onTrade, ChainP
   const [copied, setCopied] = useState(false);
   const seq = useRef(0);
 
-  useEffect(() => { if (openToken?.address) setAddress(openToken.address); }, [openToken]);
   useEffect(() => { setAmount(""); setPercent(null); setSide("buy"); }, [address]);
+  useEffect(() => { if (openToken?.address) { setAddress(openToken.address); if (openToken.address === address) setSide(openToken.side ?? "buy"); } }, [openToken]); // eslint-disable-line react-hooks/exhaustive-deps
+  // After the reset above: a link can also open a token's sell side.
+  useEffect(() => { if (openToken?.side === "sell" && openToken.address === address) setSide("sell"); }, [openToken, address]);
   // Warm the token list so the picker opens full.
   useEffect(() => { fetchArcher().catch(() => {}); }, []);
 
@@ -238,6 +240,7 @@ export default function CoreSwapPanel({ P, openToken, onConnect, onTrade, ChainP
   const inSymbol = side === "buy" ? "CORE" : symbol;
   const outSymbol = side === "buy" ? symbol : "CORE";
   const bonding = ready && token.bonding != null;
+  const bridged = BRIDGED.has(address);
   const notTradable = ready && about && !about.graduated && about.pair !== "CORE";
 
   const amountRaw = useMemo(() => {
@@ -404,6 +407,11 @@ export default function CoreSwapPanel({ P, openToken, onConnect, onTrade, ChainP
               This is not the original $KIVO; it only uses the same name. <button onClick={() => setAddress(KIVO_TOKEN)} className="underline font-semibold">Open the original</button>
             </div>
           )}
+          {bridged ? (
+            <div className="rounded-xl px-3.5 py-3 mb-3 text-[12.5px]" style={{ background: P.panel, border: `1px solid ${P.panelBorder}`, color: P.textSecondary }}>
+              This is the {symbol} that Core's official bridge brings in. Trades here are paid in CORE, so sell it for CORE first, then pick the token you want.
+            </div>
+          ) : (<>
           <div className="grid grid-cols-4 gap-2 mb-3">
             <Stat P={P} label="Market cap">{usdShort(ready ? token.marketCapUsd : null)}</Stat>
             <Stat P={P} label="24h volume">{usdShort(ready ? token.volumeUsd24h : null)}</Stat>
@@ -417,6 +425,7 @@ export default function CoreSwapPanel({ P, openToken, onConnect, onTrade, ChainP
             </div>
           )}
           <CoreChart P={P} address={address} bonding={bonding} />
+          </>)}
         </div>
 
         <div className="min-w-0 mt-3 lg:mt-0 lg:row-span-2">
@@ -456,6 +465,12 @@ export default function CoreSwapPanel({ P, openToken, onConnect, onTrade, ChainP
             </SwapSideCard>
           </div>
           {badImpact && <div className="text-[11.5px] mt-1.5" style={{ color: quote.impactBps > 1500 ? LOSS : P.warningText }}>This trade moves the price by {pct(quote.impactBps)}. A smaller amount gets a better price.</div>}
+
+          {side === "buy" && (!account || (balances.core != null && balances.core < CORE_GAS_RESERVE * 20n)) && (
+            <button onClick={onBridge} className="w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 mt-2 text-left text-[12.5px]" style={{ background: P.panel, border: `1px solid ${CORE_ORANGE}`, color: P.textPrimary }}>
+              <span>No CORE yet? Bridge USDT, USDC or ETH to Core.</span><span className="font-semibold shrink-0">Bridge</span>
+            </button>
+          )}
 
           <div className="flex items-center gap-1.5 mt-3">
             <span className="text-[11.5px] mr-auto" style={{ color: P.textSecondary }}>Max slippage</span>
