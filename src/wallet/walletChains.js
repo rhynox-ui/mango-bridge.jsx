@@ -55,10 +55,11 @@ import {
   confluxESpace, cronoszkEVM, etherlink, flare, fuse, gravity, gunz, harmonyOne, hashkey, hemi,
   immutableZkEvm, iotex, kaia, katana, kava, kroma, lens, lightlinkPhoenix, lisk, lukso,
   mint, ronin, rootstock, soneium, superseed, swellchain, telos, treasure, vana,
-  wemix, xdc, zetachain, zilliqa, zircuit,
+  wemix, xdc, zetachain, zilliqa, zircuit, coreDao,
 } from "wagmi/chains";
 
 export const WALLET_ONLY_EVM_CHAINS = {
+  core: coreDao,
   polygon, optimism, zksync, linea, scroll, gnosis,
   monad, sonic, mantle, blast, berachain, worldchain, sei,
   celo, fantom, moonbeam, cronos, metis, mode, zora, manta, opbnb: opBNB, taiko, polygonzkevm: polygonZkEvm, fraxtal,
@@ -70,6 +71,7 @@ export const WALLET_ONLY_EVM_CHAINS = {
 };
 
 export const WALLET_ONLY_CHAIN_ORDER = [
+  "core",
   "polygon", "optimism", "zksync", "linea", "scroll", "gnosis",
   "monad", "sonic", "mantle", "blast", "berachain", "worldchain", "sei",
   "celo", "fantom", "moonbeam", "cronos", "metis", "mode", "zora", "manta", "opbnb", "taiko", "polygonzkevm", "fraxtal",
@@ -81,6 +83,7 @@ export const WALLET_ONLY_CHAIN_ORDER = [
 ];
 
 export const WALLET_ONLY_CHAIN_LABEL = {
+  core: "Core",
   polygon: "Polygon", optimism: "OP Mainnet", zksync: "ZKsync Era", linea: "Linea",
   scroll: "Scroll", gnosis: "Gnosis", monad: "Monad", sonic: "Sonic",
   mantle: "Mantle", blast: "Blast", berachain: "Berachain", worldchain: "World Chain", sei: "Sei",
@@ -99,6 +102,7 @@ export const WALLET_ONLY_CHAIN_LABEL = {
 };
 
 export const WALLET_ONLY_NATIVE_SYMBOL = {
+  core: "CORE",
   polygon: "POL", optimism: "ETH", zksync: "ETH", linea: "ETH",
   scroll: "ETH", gnosis: "XDAI", monad: "MON", sonic: "S",
   mantle: "MNT", blast: "ETH", berachain: "BERA", worldchain: "ETH", sei: "SEI",

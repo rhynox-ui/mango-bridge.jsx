@@ -26,6 +26,7 @@ export const SYMBOL_TO_COINGECKO_ID = {
   USDT: "tether",
   POL: "polygon-ecosystem-token",
   OKB: "okb",
+  CORE: "coredaoorg",
 };
 
 const PRICE_CACHE_TTL_MS = 60_000;

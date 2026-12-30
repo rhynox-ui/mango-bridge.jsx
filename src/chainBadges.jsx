@@ -52,6 +52,7 @@ import { useState } from "react";
 // chain's own real, public brand color (same standard as every color
 // above) — cosmetic only, this file's colors aren't fund-critical data.
 const CHAIN_COLOR = {
+  core: "#FF9211",
   ethereum: "#8C9BAE", base: "#3D6BFF", bnb: "#F0B90B", robinhood: "#00C805", stable: "#26A17B", solana: "#9945FF",
   arbitrum: "#28A0F0", avalanche: "#E84142", abstract: "#00E599", hyperevm: "#97FCE4",
   ink: "#7132F5", plasma: "#0FDD8D", unichain: "#FF007A", xlayer: "#00D2B5",
@@ -78,6 +79,7 @@ const CHAIN_COLOR = {
 };
 
 const SELF_CONTAINED_BADGE_CHAINS = [
+  "core",
   "ethereum", "base", "bnb", "solana", "stable", "robinhood",
   "arbitrum", "avalanche", "abstract", "hyperevm", "ink", "plasma", "unichain", "xlayer", "arc", "near",
   "polygon", "optimism", "zksync", "linea", "scroll", "gnosis",
@@ -136,6 +138,8 @@ function SolanaLogoIcon({ size, fallback }) {
 
 function ChainIcon({ id, size }) {
   const s = size * 0.8;
+  // Not in @web3icons; Core's own logo, already round enough to fill the badge.
+  if (id === "core") return <img src="/core.png" alt="" width={size} height={size} style={{ width: size, height: size }} />;
   if (id === "ethereum") return <NetworkEthereum variant="branded" size={s} />;
   if (id === "base") return <NetworkBase variant="branded" size={s} />;
   if (id === "bnb") return <NetworkBinanceSmartChain variant="branded" size={s} />;

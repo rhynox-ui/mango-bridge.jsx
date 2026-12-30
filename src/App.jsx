@@ -113,6 +113,9 @@ import { ARC_USDC, ARC_GAS_RESERVE_USDC } from "./chainData.js";
 import SwapChartPanel from "./SwapChartPanel.jsx";
 import NearIntentsSection from "./NearIntentsSection.jsx";
 import NearSwapPanel from "./NearSwapPanel.jsx";
+import CoreSwapPanel from "./CoreSwapPanel.jsx";
+import { CoreIcon, CoreSpotlight } from "./CoreTokens.jsx";
+import { isCoreAddress } from "./coreChain.js";
 import NearSendPanel from "./NearSendPanel.jsx";
 import { BuySellRow, PillHint, PercentRow, SwapSideCard, FeeRow, DetailsPanel, DetailRow, TokenPill, MaxButton, FlipArrow, BridgeCard, AmountBox, CtaButton, FootNote } from "./swapUi.jsx";
 import { useNearWallet, listNearWallets, connectNearWallet } from "./nearWallet.js";
@@ -2980,7 +2983,7 @@ function PortfolioTab({ address, connected, P }) {
   }
   return (
     <div className="rounded-2xl overflow-hidden" style={{ background: P.panel, border: `1px solid ${P.panelBorder}` }}>
-      {CHAIN_ORDER.map((key, i) => (
+      {["core", ...CHAIN_ORDER].map((key, i) => (
         <PortfolioRow key={key} chainKey={key} address={address} connected={connected} P={P} isFirst={i === 0} />
       ))}
       <div className="px-4 py-3 text-[11px]" style={{ color: P.textMuted, borderTop: `1px solid ${P.divider}` }}>
@@ -3001,7 +3004,7 @@ function NetworkSelectorModal({ onClose, P, tab, launchpadNetwork, setLaunchpadN
   const isLaunchpad = tab === "launchpad";
   const chains = isLaunchpad
     ? { robinhood: getChains().robinhood, solana: getChains().solana }
-    : getChains();
+    : { core: getChains().core, ...getChains() }; // Core first
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: "rgba(4,5,7,0.6)", backdropFilter: "blur(4px)" }}>
@@ -3287,6 +3290,7 @@ const DOC_GROUPS = [
   ] },
   { label: "Swap", pages: [
     { id: "swap-overview", title: "Overview" },
+    { id: "core", title: "Core and memeko.fun" },
   ] },
   { label: "Launchpad", pages: [
     { id: "launchpad-overview", title: "Launching a token" },
@@ -3350,6 +3354,7 @@ const DOC_CONTENT = {
       </div>
       <p className="mb-1.5 font-medium" style={{ color: P.textPrimary }}>What's here</p>
       <ul className="list-disc ml-5 flex flex-col gap-1">
+        <li><DocLink P={P} onClick={() => goTo("core")}>Core</DocLink> — trade Core chain tokens with CORE, including memeko.fun tokens that are still on their bonding curve.</li>
         <li><DocLink P={P} onClick={() => goTo("bridge-overview")}>Bridge</DocLink> — move an asset across chains, choosing the safest available protocol automatically.</li>
         <li><DocLink P={P} onClick={() => goTo("swap-overview")}>Swap</DocLink> — trade one asset for another on the same chain.</li>
         <li><DocLink P={P} onClick={() => goTo("launchpad-overview")}>Launchpad</DocLink> — launch a token directly into a live Uniswap v4 pool.</li>
@@ -3541,6 +3546,37 @@ const DOC_CONTENT = {
         <li>XPL — Plasma's native asset</li>
         <li>OKB — X Layer's native asset</li>
       </ul>
+    </>
+  ),
+  "core": (P, goTo) => (
+    <>
+      <p className="mb-3">Core (chain ID 1116) is Mango's featured chain and has its own tab. You buy and sell Core tokens with CORE, from your own wallet.</p>
+      <p className="font-medium mb-1" style={{ color: P.textPrimary }}>Where a trade goes</p>
+      <ul className="list-disc ml-5 mb-3 flex flex-col gap-1">
+        <li><b>memeko.fun's bonding curve</b>, while a token is still on it. The percentage next to a token is how much of its curve is filled. At 100% the token graduates to ArcherSwap, and you keep trading it in the same place.</li>
+        <li><b>ArcherSwap</b>, for graduated tokens and every other Core token. Mango asks both of ArcherSwap's exchanges and uses the one that gives you more.</li>
+      </ul>
+      <p className="mb-3">Tokens that memeko pairs with something other than CORE can be viewed here, but only traded once they have graduated.</p>
+      <p className="font-medium mb-1" style={{ color: P.textPrimary }}>Making a trade</p>
+      <ol className="list-decimal ml-5 mb-3 flex flex-col gap-1">
+        <li>Pick a token from the list, search its name, or paste its address. Many tokens copy a popular name, so compare the address with the one the project published.</li>
+        <li>Enter an amount. Mango reads the price from the contract and shows what you receive with every fee and tax already taken off.</li>
+        <li>Confirm. A buy is one confirmation in your wallet. A sell may ask first to allow the exact amount you are selling.</li>
+      </ol>
+      <p className="font-medium mb-1" style={{ color: P.textPrimary }}>What a trade costs</p>
+      <ul className="list-disc ml-5 mb-3 flex flex-col gap-1">
+        <li>Mango's {formatFeePct(DEV_FEE_PCT)}% fee, in CORE, capped at $50. It is a separate transaction that is only requested after the trade went through. Trades where it would be under 0.05 CORE are free.</li>
+        <li>memeko's own fee on curve trades, currently 1%.</li>
+        <li>The token's buy or sell tax, if its creator set one. The token page shows both and where the tax goes.</li>
+        <li>Core's network fee, paid in CORE. Mango keeps 0.05 CORE back when you press MAX on a buy.</li>
+      </ul>
+      <p className="font-medium mb-1" style={{ color: P.textPrimary }}>Limits</p>
+      <ul className="list-disc ml-5 mb-3 flex flex-col gap-1">
+        <li>memeko limits how many tokens one buy can take. Mango tells you when an amount is over it.</li>
+        <li>If the price moves past the slippage you chose, the contract cancels the trade and your funds stay with you, minus the network fee.</li>
+        <li>Core is not in the Bridge tab yet, because none of the bridges Mango routes through serve it. You need CORE on Core before you can trade.</li>
+      </ul>
+      <DocCallout P={P}>New tokens can lose almost all of their value within minutes. A place on the list is not a recommendation, and descriptions and links come from each token's creator. See <DocLink P={P} onClick={() => goTo("custody")}>Custody →</DocLink></DocCallout>
     </>
   ),
   "swap-overview": (P, goTo) => (
@@ -3927,7 +3963,9 @@ export default function MangoBridge() {
   }, [okxSupportedChainIds]);
   const swapChainOrder = useMemo(() => {
     const extra = fallbackOnlySwapChainOrder.filter((key) => !relayBasedSwapChainOrder.includes(key));
-    return [...relayBasedSwapChainOrder, ...extra];
+    // Core leads. It trades on its own tab (CoreSwapPanel.jsx), whatever the
+    // aggregators' own lists say about it.
+    return ["core", ...[...relayBasedSwapChainOrder, ...extra].filter((key) => key !== "core")];
   }, [relayBasedSwapChainOrder, fallbackOnlySwapChainOrder]);
 
   const [amount, setAmount] = useState("");
@@ -4013,14 +4051,22 @@ export default function MangoBridge() {
     if (deepLinkTokenAddress) return "launchpad";
     const requestedTab = new URLSearchParams(window.location.search).get("tab");
     if (requestedTab === "app") return "wallet";
-    const validTabs = ["bridge", "swap", "launchpad", "wallet", "history", "portfolio"];
+    // ?core=0x… opens one Core token.
+    if (isCoreAddress(new URLSearchParams(window.location.search).get("core"))) return "core";
+    const validTabs = ["core", "bridge", "swap", "launchpad", "wallet", "history", "portfolio"];
     if (validTabs.includes(requestedTab)) return requestedTab;
     // "Bring me back where I left" — an explicit deep link (?tab=,
     // ?docs=1 etc, both handled above) still wins over this; this only
     // fills in when nothing in the URL said otherwise.
-    const savedTab = loadJSON("mango:lastTab", "bridge");
-    return validTabs.includes(savedTab) ? savedTab : "bridge";
+    // Core is Mango's featured chain: a first visit opens on it.
+    const savedTab = loadJSON("mango:lastTab", "core");
+    return validTabs.includes(savedTab) ? savedTab : "core";
   });
+  const [coreToken, setCoreToken] = useState(null); // { address } to open on the Core tab
+  function openCore(address) {
+    if (address) setCoreToken({ address });
+    setTab("core");
+  }
   // Which network's launchpad is showing — Robinhood Chain (real, working)
   // or Solana (coming soon). Selected via the same shared
   // NetworkSelectorModal the rest of the app already uses, not a second
@@ -4590,7 +4636,12 @@ export default function MangoBridge() {
     setToCustomTokenRaw(null);
     setAmount("");
   }
+  // Core trades with the EVM wallet, whatever chain Bridge / Swap is set to.
+  const coreOn = tab === "core";
+  const headerConnected = coreOn ? isConnected : connected;
+  const headerAccount = coreOn ? address : activeAccount;
   function handleConnect() {
+    if (coreOn) return openAppKit({ view: "Connect", namespace: "eip155" });
     if (nearSwapOn || nearSendOn || nearOn) {
       openNearConnect();
     } else if (isFromSolana || CHAINS[to]?.isSolana) {
@@ -4618,6 +4669,7 @@ export default function MangoBridge() {
   const nearOn = nearMode && !isSwapTab;
   const nearSwapOn = nearSwap && isSwapTab;
   function onSwapChainPick(id) {
+    if (id === "core") return setTab("core");
     if (id === "near") return setNearSwap(true);
     setNearSwap(false);
     handleSwapChainChange(id);
@@ -5160,6 +5212,14 @@ export default function MangoBridge() {
     saveJSON("mango:balances", newBalances);
     saveJSON("mango:history", newHistory);
   }
+  /** A finished trade on the Core tab, for History. */
+  function handleCoreTrade({ hash, amount: amt, symbol, toSymbol }) {
+    setHistory((prev) => {
+      const next = [{ id: Date.now(), from: "core", to: "core", amount: amt, symbol, toSymbol, hash, timestamp: Date.now(), status: "complete" }, ...prev];
+      saveJSON("mango:history", next);
+      return next;
+    });
+  }
   function handleComplete(hash) {
     // Real bug fix, newly reachable now that the Swap tab allows from ===
     // to: building [from]: {...} and [to]: {...} as two separate object-
@@ -5366,15 +5426,15 @@ export default function MangoBridge() {
                 {nearWalletShared.status === "connecting" ? "Connecting…" : "Connect"}
               </button>
             )
-          ) : connected ? (
+          ) : headerConnected ? (
             <button
               onClick={() => {
-                if (!isFromSolana) { disconnect(); return; }
+                if (coreOn || !isFromSolana) { disconnect(); return; }
                 if (solanaWallet.address) { solanaWallet.disconnect(); } else { disconnectAppKit({ namespace: "solana" }); }
               }}
               className="flex items-center gap-1.5 pl-2 pr-3 py-1.5 rounded-full text-[12px] font-semibold" style={{ background: P.ctaBg, color: P.ctaText }}>
               <span className="w-1.5 h-1.5 rounded-full" style={{ background: P.ctaText }} />
-              {activeAccount ? `${activeAccount.slice(0, 5)}…${activeAccount.slice(-3)}` : ""}
+              {headerAccount ? `${headerAccount.slice(0, 5)}…${headerAccount.slice(-3)}` : ""}
             </button>
           ) : (
             <button onClick={handleConnect} disabled={isConnecting} className="px-3.5 py-1.5 rounded-full text-[12px] font-semibold" style={{ background: P.ctaBg, color: P.ctaText, opacity: isConnecting ? 0.6 : 1 }}>
@@ -5409,7 +5469,7 @@ export default function MangoBridge() {
             Swap tab widens, because it is the only one with a second
             thing worth showing side by side — a chart. Every other tab
             keeps the exact column it has today. */}
-        <div className={`w-full ${isSwapTab ? "max-w-[420px] lg:max-w-[960px]" : "max-w-[420px]"}`}>
+        <div className={`w-full ${isSwapTab || coreOn ? "max-w-[420px] lg:max-w-[960px]" : "max-w-[420px]"}`}>
           {tab === "history" && (
             <div className="flex gap-1 mb-3 p-1 rounded-xl w-fit" style={{ background: P.panel }}>
               {[{ id: "transfers", label: "Transfers" }, { id: "withdrawals", label: "Withdrawals" }].map((s) => (
@@ -5432,8 +5492,19 @@ export default function MangoBridge() {
             <LaunchpadTab P={P} theme={theme} deepLinkTokenAddress={deepLinkTokenAddress} launchpadNetwork={launchpadNetwork} />
           ) : tab === "wallet" ? (
             <MangoWalletTab P={P} />
+          ) : coreOn ? (
+            <CoreSwapPanel
+              P={P}
+              openToken={coreToken}
+              onConnect={handleConnect}
+              onTrade={handleCoreTrade}
+              ChainPicker={ChainDropdown}
+              chainOrder={swapChainOrderWithNear}
+              onChainPick={(id) => { if (id === "core") return; setTab("swap"); onSwapChainPick(id); }}
+            />
           ) : (
             <>
+              {!isSwapTab && <CoreSpotlight P={P} onOpen={openCore} />}
               {/* DESKTOP LAYOUT, and the reason the chart lives out here
                   rather than inside the Swap branch below.
 
@@ -6011,6 +6082,7 @@ export default function MangoBridge() {
       <div className="fixed bottom-0 left-0 right-0 flex justify-center px-4 pb-4 pt-2 z-40" style={{ background: `linear-gradient(to top, ${P.bg} 60%, transparent)` }}>
         <div className="flex items-center gap-0.5 p-1.5 rounded-full shadow-lg overflow-x-auto max-w-full" style={{ background: P.panel, border: `1px solid ${P.panelBorder}` }}>
           {[
+            { id: "core", label: "Core", icon: CoreIcon },
             { id: "bridge", label: "Bridge", icon: ArrowUpDown },
             { id: "swap", label: "Swap", icon: Repeat },
             { id: "launchpad", label: "Launch", icon: Rocket },

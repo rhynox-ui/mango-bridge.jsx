@@ -143,7 +143,8 @@ function parseScannedAddress(raw) {
 // Every chain the Bridge already supports, PLUS the wallet-only additions
 // from walletChains.js — see that file for why those stay wallet-scoped
 // rather than also being added to the Bridge's own chain list.
-const WALLET_CHAIN_ORDER = [...Object.keys(MAINNET_CHAIN_IDS), ...WALLET_ONLY_CHAIN_ORDER];
+// Core leads, everywhere Mango lists its chains.
+const WALLET_CHAIN_ORDER = [...new Set(["core", ...Object.keys(MAINNET_CHAIN_IDS), ...WALLET_ONLY_CHAIN_ORDER])];
 const CHAIN_LABEL = {
   ethereum: "Ethereum", base: "Base", bnb: "BNB Chain", robinhood: "Robinhood Chain",
   stable: "Stable", solana: "Solana", arbitrum: "Arbitrum One", avalanche: "Avalanche",

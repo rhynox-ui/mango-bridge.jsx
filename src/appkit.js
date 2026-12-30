@@ -36,6 +36,7 @@ import { createAppKit } from "@reown/appkit/react";
 import { solana } from "@reown/appkit/networks";
 import { SolanaAdapter } from "@reown/appkit-adapter-solana";
 import { wagmiAdapter, CHAIN_KEY_TO_WAGMI_MAINNET, WALLETCONNECT_PROJECT_ID } from "./wagmi.js";
+import { WALLET_ONLY_EVM_CHAINS } from "./wallet/walletChains.js";
 
 // Real, mainnet-only network list — deliberately NOT the same ALL_CHAINS
 // wagmi.js hands to WagmiAdapter (which includes sepolia / baseSepolia /
@@ -50,7 +51,12 @@ import { wagmiAdapter, CHAIN_KEY_TO_WAGMI_MAINNET, WALLETCONNECT_PROJECT_ID } fr
 // connection, racing whatever chain the app itself actually wants. That's
 // what was really behind the "network switch prompted multiple times"
 // bug reported from a real wallet connection — not a Launchpad-only bug.
-const MAINNET_EVM_CHAINS = Object.values(CHAIN_KEY_TO_WAGMI_MAINNET);
+//
+// Core is listed too, because the Core tab switches wallets to it: without it
+// AppKit covers the page with "This app doesn't support your current network",
+// and WalletConnect wallets are never asked to allow Core. It goes last so
+// networks[0] stays what it was.
+const MAINNET_EVM_CHAINS = [...Object.values(CHAIN_KEY_TO_WAGMI_MAINNET), WALLET_ONLY_EVM_CHAINS.core];
 
 // Real, official Solana mainnet CaipNetwork from Reown's own package —
 // its id ("5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp") is the same genesis hash
