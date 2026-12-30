@@ -22,6 +22,8 @@ export const MEMEKO_CURVE = "0x8692374F762a228F14C9d8Fe83cBFc25262Ac0B1".toLower
 export const ARCHERSWAP_NEW_ROUTER = "0xf4579cd34c84ed8f10c11fd4a6ed51f4ac016b25";
 export const ARCHERSWAP_OLD_ROUTER = "0x74F56a7560eF0C72Cf6D677e3f5f51C2D579fF15";
 export const ARCHERSWAP_ROUTERS = [ARCHERSWAP_NEW_ROUTER, ARCHERSWAP_OLD_ROUTER];
+/** NEKO, memeko's own token: what the Core tab opens on. Mango features no single project. */
+export const DEFAULT_CORE_TOKEN = "0x63f571ef782f5cb558455d52bd6931877b2702ef";
 export const KIVO_TOKEN = "0x3fc9604685deedf0a5ece1c4cfa9b41e84322aef";
 /** CORE kept back on a buy, for Core's network fee. */
 export const CORE_GAS_RESERVE = 5n * 10n ** 16n;
@@ -216,10 +218,14 @@ export const CORE_SORTS = {
   new: (t) => t.createdAt ?? 0,
   volume: (t) => t.volumeUsd24h ?? 0,
 };
-/** The real $KIVO leads, so look-alikes never sit above it. */
+/** Sorted by the chosen number only, except that look-alikes never sit above the real $KIVO. */
 export function sortCoreTokens(tokens, by) {
   const n = CORE_SORTS[by];
-  return [...tokens].sort((a, b) => Number(b.address === KIVO_TOKEN) - Number(a.address === KIVO_TOKEN) || n(b) - n(a) || (b.marketCapUsd ?? 0) - (a.marketCapUsd ?? 0));
+  const out = [...tokens].sort((a, b) => n(b) - n(a) || (b.marketCapUsd ?? 0) - (a.marketCapUsd ?? 0));
+  const real = out.findIndex((t) => t.address === KIVO_TOKEN);
+  const first = out.findIndex((t) => /^\$?kivo$/i.test(t.symbol.trim()));
+  if (real > first && first >= 0) out.splice(first, 0, ...out.splice(real, 1));
+  return out;
 }
 /** Several lists as one. The first list to mention a token wins, but a missing logo is filled in from `logos`. */
 export function mergeCoreTokens(lists, logos = {}) {

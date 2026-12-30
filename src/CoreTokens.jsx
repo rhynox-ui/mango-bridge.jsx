@@ -8,7 +8,7 @@ import { createPortal } from "react-dom";
 import { ChevronRight, Search, X } from "lucide-react";
 import { GAIN } from "./theme.js";
 import { isCoreAddress, mergeCoreTokens, searchCoreTokens, sortCoreTokens } from "./coreChain.js";
-import { fetchArcher, fetchBonding, searchArcher } from "./coreData.js";
+import { fetchArcher, fetchBonding, fetchFeatured, searchArcher } from "./coreData.js";
 
 export const CORE_ORANGE = "#FF9211";
 const LOSS = "#D92D20";
@@ -164,7 +164,7 @@ export function CoreSpotlight({ P, onOpen }) {
   const [tokens, setTokens] = useState([]);
   useEffect(() => {
     let gone = false;
-    fetchBonding().then((t) => !gone && setTokens(sortCoreTokens(t, "progress").slice(0, 3)), () => {});
+    fetchFeatured(3).then((t) => !gone && setTokens(t), () => {});
     return () => { gone = true; };
   }, []);
   return (
@@ -183,7 +183,7 @@ export function CoreSpotlight({ P, onOpen }) {
             <button key={t.address} onClick={() => onOpen(t.address)} className="flex-1 min-w-0 flex items-center gap-1.5 rounded-full pl-1 pr-2 py-1" style={{ background: "#1F1F22" }}>
               <CoreTokenLogo token={t} size={20} P={P} />
               <span className="text-[11.5px] font-semibold truncate" style={{ color: "#FFFFFF" }}>{t.symbol}</span>
-              <span className="text-[10.5px] font-mono ml-auto" style={{ color: CORE_ORANGE }}>{Math.round(t.bonding)}%</span>
+              {t.bonding != null && <span className="text-[10.5px] font-mono ml-auto" style={{ color: CORE_ORANGE }}>{Math.round(t.bonding)}%</span>}
             </button>
           ))}
         </div>

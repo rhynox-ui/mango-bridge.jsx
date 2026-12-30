@@ -5,7 +5,7 @@
 // from GeckoTerminal, the source the rest of this app's market data uses.
 // Display only: trades are priced on-chain in coreChain.js.
 
-import { mergeCoreTokens, poolTokens } from "./coreChain.js";
+import { DEFAULT_CORE_TOKEN, mergeCoreTokens, poolTokens, sortCoreTokens } from "./coreChain.js";
 
 const GECKO = "https://api.geckoterminal.com/api/v2";
 const memory = new Map();
@@ -54,6 +54,11 @@ export const fetchCoreToken = (address) => cached(`token:${address}`, 12, async 
   const token = listed ?? own.token;
   return { about: own.about, token: token && mergeCoreTokens([[token]], await fetchLogos().catch(() => ({})))[0] };
 });
+/** For the short rows: the default token, then the tokens closest to graduating. */
+export async function fetchFeatured(count) {
+  const [first, bonding] = await Promise.all([fetchCoreToken(DEFAULT_CORE_TOKEN).then((r) => r.token, () => null), fetchBonding().catch(() => [])]);
+  return [first, ...sortCoreTokens(bonding, "progress").filter((t) => t.address !== DEFAULT_CORE_TOKEN)].filter(Boolean).slice(0, count);
+}
 export const fetchCoreTrades = (address) => cached(`trades:${address}`, 12, async () => (await getJson(`/api/core/trades?address=${address}`)).trades);
 
 const GECKO_INTERVAL = { "5m": "minute?aggregate=5", "15m": "minute?aggregate=15", "1h": "hour?aggregate=1", "4h": "hour?aggregate=4" };

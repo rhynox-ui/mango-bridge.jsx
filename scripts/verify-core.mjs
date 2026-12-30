@@ -117,6 +117,12 @@ await check("errors are put in plain words", () => {
   assert(/declined/.test(core.coreProblem({ message: "User rejected the request." }, "A")));
   assert(core.coreProblem(new Error("other"), "A") === null);
 });
+await check("the Core tab opens on NEKO, and $KIVO gets no special place", () => {
+  assert(core.DEFAULT_CORE_TOKEN === "0x63f571ef782f5cb558455d52bd6931877b2702ef");
+  assert(/linkedToken\(\) \?\? DEFAULT_CORE_TOKEN/.test(readFileSync(new URL("../src/CoreSwapPanel.jsx", import.meta.url), "utf8")));
+  const t = (address, symbol, bonding) => ({ address, symbol, name: "", logo: null, bonding });
+  assert(core.sortCoreTokens([t(TOKEN, "KIVO", 50), t("0xa", "MCAT", 60), t("0xb", "KIVO", 55)], "progress").map((x) => x.address).join() === `0xa,${TOKEN},0xb`);
+});
 await check("the real $KIVO leads its look-alikes; lists merge without doubles and fill in logos", () => {
   const t = (address, o) => ({ address, symbol: "KIVO", name: "", logo: null, bonding: 1, ...o });
   assert(core.sortCoreTokens([t("0xa", { bonding: 99 }), t(TOKEN)], "progress")[0].address === TOKEN);
@@ -135,7 +141,7 @@ await check("copies of USDT and wrapped CORE stay out of the list", () => {
 if (process.argv.includes("--live")) {
   const client = createPublicClient({ chain: coreDao, transport: http("https://rpc.coredao.org", { batch: true }) });
   const RICH = core.MEMEKO_CURVE; // holds plenty of CORE: buys can be tried out from it
-  const cases = [["KIVO (curve or graduated)", TOKEN, 18], ["HOM (graduated)", "0x22edbdcdb3b80bd4484556fb6d1eb86a7a347b33", 18], ["BOW", "0x1a639e150d2210a4be4a5f0857a9151b241e7ae4", 18], ["USDT", "0x900101d06A7426441Ae63e9AB3B9b0F63Be145F1", 6]];
+  const cases = [["KIVO (curve or graduated)", TOKEN, 18], ["HOM (graduated)", "0x22edbdcdb3b80bd4484556fb6d1eb86a7a347b33", 18], ["BOW", "0x1a639e150d2210a4be4a5f0857a9151b241e7ae4", 18], ["NEKO", core.DEFAULT_CORE_TOKEN, 18], ["USDT", "0x900101d06A7426441Ae63e9AB3B9b0F63Be145F1", 6]];
   await Promise.all(cases.map(([name, token, decimals]) => check(`live: ${name}`, async () => {
     const buy = await core.quoteCoreTrade({ client, side: "buy", token, decimals, symbol: name, amountIn: E(50), wallet: ME, coreUsd: 0.007 });
     const [c] = core.buildCoreCalls(buy, { from: RICH, nowSeconds: Math.floor(Date.now() / 1000) });

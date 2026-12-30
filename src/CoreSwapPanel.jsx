@@ -19,9 +19,9 @@ import { DEV_FEE_PCT, DEV_FEE_WALLET } from "./devFeeWallets.js";
 import { BuySellRow, PillHint, PercentRow, SwapSideCard, TokenPill, FeeRow, DetailsPanel, DetailRow, FootNote } from "./swapUi.jsx";
 import CoreChart from "./CoreChart.jsx";
 import { BondingBar, Change, CoreIcon, CoreTokenLogo, CoreTokenPicker, CORE_ORANGE, Overlay, priceUsd, shortAddress, usdShort } from "./CoreTokens.jsx";
-import { fetchArcher, fetchBonding, fetchCoreToken, fetchCoreTrades } from "./coreData.js";
+import { fetchArcher, fetchFeatured, fetchCoreToken, fetchCoreTrades } from "./coreData.js";
 import {
-  buildCoreCalls, CORE_CHAIN_ID, CORE_DEFAULT_SLIPPAGE_BPS, CORE_EXPLORER, CORE_GAS_RESERVE, coreProblem, coreSpender, curveResult, erc20Abi, isCoreAddress, KIVO_TOKEN, quoteCoreTrade, settledFee, sortCoreTokens,
+  buildCoreCalls, CORE_CHAIN_ID, CORE_DEFAULT_SLIPPAGE_BPS, CORE_EXPLORER, CORE_GAS_RESERVE, coreProblem, coreSpender, curveResult, DEFAULT_CORE_TOKEN, erc20Abi, isCoreAddress, KIVO_TOKEN, quoteCoreTrade, settledFee,
 } from "./coreChain.js";
 import { GAIN, timeAgo } from "./theme.js";
 
@@ -131,7 +131,7 @@ function Strip({ P, current, onPick }) {
   const [tokens, setTokens] = useState([]);
   useEffect(() => {
     let gone = false;
-    const load = () => fetchBonding().then((t) => !gone && setTokens(sortCoreTokens(t, "progress").slice(0, 12)), () => {});
+    const load = () => fetchFeatured(12).then((t) => !gone && setTokens(t), () => {});
     load();
     const t = setInterval(load, 60_000);
     return () => { gone = true; clearInterval(t); };
@@ -143,7 +143,7 @@ function Strip({ P, current, onPick }) {
         <button key={t.address} onClick={() => onPick(t)} className="flex items-center gap-1.5 rounded-full pl-1.5 pr-3 shrink-0" style={{ background: P.panel, border: `1px solid ${t.address === current ? CORE_ORANGE : P.panelBorder}` }}>
           <CoreTokenLogo token={t} size={20} P={P} />
           <span className="text-[12px] font-semibold" style={{ color: P.textPrimary }}>{t.symbol}</span>
-          <span className="text-[11px] font-mono" style={{ color: P.textSecondary }}>{t.bonding.toFixed(0)}%</span>
+          {t.bonding != null && <span className="text-[11px] font-mono" style={{ color: P.textSecondary }}>{t.bonding.toFixed(0)}%</span>}
         </button>
       ))}
     </div>
@@ -209,7 +209,7 @@ function Trades({ P, address }) {
 
 export default function CoreSwapPanel({ P, openToken, onConnect, onTrade, ChainPicker, chainOrder, onChainPick }) {
   const { address: account } = useAccount();
-  const [address, setAddress] = useState(() => openToken?.address ?? linkedToken() ?? KIVO_TOKEN);
+  const [address, setAddress] = useState(() => openToken?.address ?? linkedToken() ?? DEFAULT_CORE_TOKEN);
   const { token, about, status } = useCoreToken(address);
   const [tick, setTick] = useState(0);
   const balances = useBalances(account, address, tick);
