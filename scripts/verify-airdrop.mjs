@@ -56,6 +56,16 @@ await check("only real changes are sent; claimed wallets are left alone", () => 
   assert(a.changedRows([{ wallet: A, amount: E(7500) }, { wallet: X, amount: E(9) }], on).length === 0);
   assert(a.changedRows([{ wallet: A, amount: 0n }], on).length === 1 && a.changedRows([{ wallet: a.LIST[1], amount: 0n }], on).length === 0);
 });
+await check("the first load: the list plus what the owner pasted, each wallet once, pasted amounts win", () => {
+  const sum = (r) => r.reduce((t, x) => t + x.amount, 0n);
+  assert(a.toLoad([], []).length === a.LIST.length);
+  const r = a.toLoad([{ wallet: X, amount: E(7500) }, { wallet: A, amount: E(10000) }, { wallet: a.LIST[1], amount: 0n }], []);
+  assert(r.length === a.LIST.length && new Set(r.map((x) => x.wallet)).size === r.length);
+  assert(r.find((x) => x.wallet === A).amount === E(10000) && r.find((x) => x.wallet === X).amount === E(7500) && !r.some((x) => x.wallet === a.LIST[1]));
+  const on = a.LIST.slice(5).map((wallet) => ({ wallet, amount: E(7500), claimed: false }));
+  const rest = a.toLoad([{ wallet: a.LIST[9], amount: E(7500) }, { wallet: a.LIST[8], amount: E(1) }], on);
+  assert(rest.length === 6 && sum(rest) === E(5 * 7500 + 1), `${rest.length}`);
+});
 await check("loading and changing the list: the published list, its root and its total agree at every step", () => {
   const rows = Array.from({ length: 950 }, (_, i) => ({ wallet: `0x${(i + 1).toString(16).padStart(40, "0")}`, amount: E(i % 3 ? 7500 : 12.5) }));
   const first = [{ wallet: A, amount: E(7500) }, { wallet: rows[0].wallet, amount: E(1) }];

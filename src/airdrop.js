@@ -155,6 +155,15 @@ export function changedRows(rows, onChain) {
   return rows.filter(({ wallet, amount }) => { const e = has.get(wallet); return e ? !e.claimed && e.amount !== amount : amount > 0n; });
 }
 
+/** What still has to be loaded: the built-in list plus the pasted wallets. A pasted amount wins. */
+export function toLoad(pasted, onChain) {
+  const known = new Set(onChain.map((e) => e.wallet));
+  const rows = new Map(LIST.filter((w) => !known.has(w)).map((w) => [w, LIST_AMOUNT]));
+  for (const { wallet, amount } of pasted) if (rows.has(wallet)) { if (amount > 0n) rows.set(wallet, amount); else rows.delete(wallet); }
+  for (const { wallet, amount } of changedRows(pasted.filter((r) => !rows.has(r.wallet) && (known.has(r.wallet) || !LISTED.has(r.wallet))), onChain)) rows.set(wallet, amount);
+  return [...rows].map(([wallet, amount]) => ({ wallet, amount }));
+}
+
 // ---- transactions: { to, data }
 
 const call = (functionName, args = []) => ({ to: AIRDROP_ADDRESS, data: encodeFunctionData({ abi: AIRDROP_ABI, functionName, args }) });

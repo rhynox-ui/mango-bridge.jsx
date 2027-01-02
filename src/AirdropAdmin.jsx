@@ -8,11 +8,13 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Check, Loader2 } from "lucide-react";
 import { erc20Abi } from "./coreChain.js";
 import {
-  airdropProblem, listCalls, amountText, changedRows, cleanAddress, depositCall, deployCall, LIST, LIST_AMOUNT, parseList, readList, setOpenCall, setTokenCall, withdrawCall,
+  airdropProblem, listCalls, amountText, changedRows, cleanAddress, depositCall, deployCall, LIST, LIST_AMOUNT, parseList, readList, setOpenCall, setTokenCall, toLoad, withdrawCall,
 } from "./airdrop.js";
 
 const ORANGE = "#FF9211";
 const LOSS = "#D92D20";
+const BUILT_IN = new Set(LIST);
+const DRAFT = "mango:airdrop-wallets"; // wallets pasted but not sent yet
 const short = (a) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 
 function Step({ P, n, title, done, children }) {
@@ -31,12 +33,13 @@ export default function AirdropAdmin({ P, account, drop, refresh, client, send }
   const [job, setJob] = useState(null); // { id, step } | { id, error } | { id, ok }
   const [token, setToken] = useState("");
   const [info, setInfo] = useState(null);
-  const [text, setText] = useState("");
+  const [text, setText] = useState(() => { try { return localStorage.getItem(DRAFT) ?? ""; } catch { return ""; } });
   const [standard, setStandard] = useState("7500");
   const [find, setFind] = useState("");
   const [wallet, setWallet] = useState(null); // the admin wallet's own balance of the token
   const [sure, setSure] = useState(false);
 
+  useEffect(() => { try { if (text) localStorage.setItem(DRAFT, text); else localStorage.removeItem(DRAFT); } catch { /* private mode */ } }, [text]);
   const loadList = async (d = drop) => { if (d?.deployed) setList(await readList(client(), d)); };
   useEffect(() => { loadList().catch(() => {}); }, [drop.deployed, drop.root, drop.claimedCount]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (drop.token) client().readContract({ address: drop.token, abi: erc20Abi, functionName: "balanceOf", args: [account] }).then(setWallet, () => {}); }, [drop, account]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -85,14 +88,23 @@ export default function AirdropAdmin({ P, account, drop, refresh, client, send }
   const field = { background: P.input, border: `1px solid ${P.panelBorder}`, color: P.textPrimary };
 
   const known = useMemo(() => new Set(list.map((e) => e.wallet)), [list]);
-  const missing = LIST.filter((w) => !known.has(w)).map((w) => ({ wallet: w, amount: LIST_AMOUNT }));
-  const loadCalls = useMemo(() => (drop.deployed ? listCalls(missing, drop.entries) : listCalls(missing)), [known, drop.root, drop.deployed]); // eslint-disable-line react-hooks/exhaustive-deps
-  const loaded = drop.deployed && list.length === drop.entries.size && missing.length === 0;
+  const loaded = drop.deployed && list.length === drop.entries.size && LIST.every((w) => known.has(w));
   const pasted = useMemo(() => parseList(text, standard), [text, standard]);
+  // Until the list is loaded, pasted wallets go in together with it.
+  const rows = useMemo(() => (loaded ? [] : toLoad(pasted.rows, list)), [loaded, pasted, list]);
+  const loadCalls = useMemo(() => listCalls(rows, drop.deployed ? drop.entries : undefined), [rows, drop.root, drop.deployed]); // eslint-disable-line react-hooks/exhaustive-deps
+  const added = rows.filter((r) => !BUILT_IN.has(r.wallet)).length;
   const changes = changedRows(pasted.rows, list);
   const short_ = drop.deployed ? (drop.unclaimed > drop.balance ? drop.unclaimed - drop.balance : 0n) : 0n;
   const funded = !!drop.token && drop.unclaimed > 0n && short_ === 0n;
   const active = `${list.filter((e) => e.amount > 0n).length} wallets`;
+  const pasteBox = (
+    <>
+      <label className="flex items-center gap-2">Amount when a line has none <input aria-label="Standard amount" value={standard} onChange={(e) => setStandard(e.target.value.trim())} inputMode="decimal" className="w-24 rounded-lg px-2 py-1.5 font-mono" style={field} /></label>
+      <textarea aria-label="Wallets to change" value={text} onChange={(e) => setText(e.target.value)} rows={5} spellCheck={false} autoCapitalize="none" placeholder={"0x…\n0x… 10000"} className="w-full rounded-xl px-3 py-2.5 text-[12.5px] font-mono" style={field} />
+      {pasted.bad.length > 0 && <p className="break-all" style={{ color: LOSS }}>Can't read {pasted.bad.length === 1 ? "this line" : `${pasted.bad.length} lines`}: {pasted.bad.slice(0, 3).join(" · ")}</p>}
+    </>
+  );
   const shown = list.filter((e) => e.amount > 0n && (!find.trim() || e.wallet.includes(find.trim().toLowerCase())));
 
   return (
@@ -103,14 +115,23 @@ export default function AirdropAdmin({ P, account, drop, refresh, client, send }
       </div>
 
       <Step P={P} n={1} title="Deploy the contract" done={drop.deployed}>
-        {drop.deployed ? <p>The contract is live on Core.</p> : <><p>This creates the contract that holds the tokens. Your wallet is its owner.</p><Button id="deploy" onClick={() => run("deploy", [deployCall()], "Deployed.")}>Deploy contract</Button></>}
+        {drop.deployed ? <p>The contract is live on Core.</p> : <><p>This creates the contract that holds the tokens. Your wallet is its owner. You do this once.</p><Button id="deploy" onClick={() => run("deploy", [deployCall()], "Deployed.")}>Deploy contract</Button></>}
         <Note id="deploy" />
       </Step>
 
       <Step P={P} n={2} title="Load the wallets" done={loaded}>
         {loaded
           ? <p>{list.filter((e) => e.amount > 0n).length} wallets are in the contract.</p>
-          : <><p>{missing.length} wallets from the list, {amountText(LIST_AMOUNT)} tokens each, {amountText(LIST_AMOUNT * BigInt(missing.length))} in total.</p><p>{loadCalls.length === 1 ? "One confirmation" : `${loadCalls.length} confirmations`}. The network fee is about {(0.01 + missing.length * 0.00055).toFixed(2)} CORE. Your wallet may show a higher maximum.</p><Button id="load" disabled={!drop.deployed || list.length !== drop.entries.size} onClick={() => run("load", loadCalls, "All wallets are loaded.")}>Load {missing.length} wallets</Button></>}
+          : (
+            <>
+              <p>{rows.length} wallets{added ? `, ${added} of them added by you below` : ""}, {amountText(rows.reduce((t, r) => t + r.amount, 0n))} tokens in total.</p>
+              <p><b style={{ color: P.textPrimary }}>More wallets to add?</b> Paste them here, one per line. To give a different amount, write it after the address: <span className="font-mono">0x… 10000</span>. You can also add more later, at any time.</p>
+              {pasteBox}
+              <p>{loadCalls.length === 1 ? "One confirmation" : `${loadCalls.length} confirmations`}. The network fee is about {(0.01 + rows.length * 0.00055).toFixed(2)} CORE. Your wallet may show a higher maximum.</p>
+              <Button id="load" disabled={!drop.deployed || list.length !== drop.entries.size || !rows.length || pasted.bad.length > 0} onClick={async () => { if (await run("load", loadCalls, "All wallets are loaded.")) setText(""); }}>Load {rows.length} wallets</Button>
+              {!drop.deployed && <p>Deploy the contract first. What you paste here stays on this phone until then.</p>}
+            </>
+          )}
         <Note id="load" />
       </Step>
 
@@ -148,13 +169,11 @@ export default function AirdropAdmin({ P, account, drop, refresh, client, send }
         <Note id="open" />
       </Step>
 
-      {drop.deployed && (
+      {loaded && (
         <section className="rounded-2xl p-4 flex flex-col gap-2.5 text-[13px] leading-relaxed" style={{ background: P.panel, border: `1px solid ${P.panelBorder}`, color: P.textSecondary }}>
           <h3 className="text-[15px] font-semibold" style={{ color: P.textPrimary }}>Add or change wallets</h3>
           <p>Paste new wallets here, one per line. To give a different amount, write it after the address: <span className="font-mono">0x… 10000</span>. An amount of 0 removes the wallet. Wallets that already claimed stay as they are.</p>
-          <label className="flex items-center gap-2">Amount when a line has none <input aria-label="Standard amount" value={standard} onChange={(e) => setStandard(e.target.value.trim())} inputMode="decimal" className="w-24 rounded-lg px-2 py-1.5 font-mono" style={field} /></label>
-          <textarea aria-label="Wallets to change" value={text} onChange={(e) => setText(e.target.value)} rows={5} spellCheck={false} autoCapitalize="none" placeholder={"0x…\n0x… 10000"} className="w-full rounded-xl px-3 py-2.5 text-[12.5px] font-mono" style={field} />
-          {pasted.bad.length > 0 && <p className="break-all" style={{ color: LOSS }}>Can't read {pasted.bad.length === 1 ? "this line" : `${pasted.bad.length} lines`}: {pasted.bad.slice(0, 3).join(" · ")}</p>}
+          {pasteBox}
           {pasted.rows.length > 0 && <p>{changes.length} of {pasted.rows.length} wallets will change.</p>}
           {drop.open && <p>Claiming is open, so the contract must already hold enough for what you add.</p>}
           <Button id="change" disabled={!changes.length || pasted.bad.length > 0} onClick={async () => { if (await run("change", listCalls(changes, drop.entries), "Saved.")) setText(""); }}>Save changes</Button>
