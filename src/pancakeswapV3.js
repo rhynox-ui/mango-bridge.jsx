@@ -33,8 +33,10 @@
 // chain, rather than assuming.
 
 import { encodeAbiParameters, encodePacked } from "viem";
-import { readContract, writeContract, simulateContract, waitForTransactionReceipt } from "wagmi/actions";
+import { writeContract, simulateContract, waitForTransactionReceipt } from "wagmi/actions";
 import { config } from "./wagmi.js";
+import { approveExactViaPermit2 } from "./exactApproval.js";
+import { wagmiIo } from "./approvalIo.js";
 import { isNative, NATIVE_PLACEHOLDER } from "./uniswapV3.js";
 
 export const PANCAKESWAP_V3_ADDRESSES = {
@@ -51,8 +53,6 @@ export const PANCAKESWAP_V3_ADDRESSES = {
 // from Uniswap V3's (500/3000/10000/100) — see this file's own header.
 const FEE_TIERS = [500, 2500, 10000, 100];
 
-const MAX_UINT160 = 2n ** 160n - 1n;
-const PERMIT2_ALLOWANCE_TTL_SECONDS = 30 * 24 * 60 * 60;
 
 const QUOTER_ABI = [{
   type: "function",
@@ -80,11 +80,6 @@ const UNIVERSAL_ROUTER_ABI = [{
   outputs: [],
 }];
 
-const ERC20_ALLOWANCE_ABI = [
-  { type: "function", name: "allowance", inputs: [{ name: "owner", type: "address" }, { name: "spender", type: "address" }], outputs: [{ type: "uint256" }], stateMutability: "view" },
-  { type: "function", name: "approve", inputs: [{ name: "spender", type: "address" }, { name: "amount", type: "uint256" }], outputs: [{ type: "bool" }], stateMutability: "nonpayable" },
-];
-
 // PancakeSwap's Universal Router is a confirmed fork of Uniswap's own
 // (identical execute() signature and command-byte scheme, per this
 // file's own header) — so its top-level Commands.sol enum carries the
@@ -107,11 +102,6 @@ const SWEEP_COMMAND = 4;
 // this chain's native currency left WETH sitting in the wallet, never
 // unwrapped — see executePancakeSwapV3Swap's own tail-commands comment.
 const UNWRAP_WETH_COMMAND = 12;
-
-const PERMIT2_ALLOWANCE_ABI = [
-  { type: "function", name: "allowance", inputs: [{ name: "owner", type: "address" }, { name: "token", type: "address" }, { name: "spender", type: "address" }], outputs: [{ name: "amount", type: "uint160" }, { name: "expiration", type: "uint48" }, { name: "nonce", type: "uint48" }], stateMutability: "view" },
-  { type: "function", name: "approve", inputs: [{ name: "token", type: "address" }, { name: "spender", type: "address" }, { name: "amount", type: "uint160" }, { name: "expiration", type: "uint48" }], outputs: [], stateMutability: "nonpayable" },
-];
 
 export function pancakeswapV3SupportsChain(chainId) {
   return Boolean(PANCAKESWAP_V3_ADDRESSES[chainId]);
@@ -188,42 +178,7 @@ export async function executePancakeSwapV3Swap({ chainId, account, tokenIn, toke
   const needsRouterHold = collectFeeInline || tokenOutIsNative;
 
   if (!tokenInIsNative) {
-    const erc20Allowance = await readContract(config, {
-      address: poolTokenIn,
-      abi: ERC20_ALLOWANCE_ABI,
-      functionName: "allowance",
-      args: [account, addresses.permit2],
-      chainId,
-    });
-    if (erc20Allowance < amountIn) {
-      const approveHash = await writeContract(config, {
-        address: poolTokenIn,
-        abi: ERC20_ALLOWANCE_ABI,
-        functionName: "approve",
-        args: [addresses.permit2, MAX_UINT160],
-        chainId,
-      });
-      await waitForTransactionReceipt(config, { hash: approveHash, chainId });
-    }
-
-    const [permit2Amount, permit2Expiration] = await readContract(config, {
-      address: addresses.permit2,
-      abi: PERMIT2_ALLOWANCE_ABI,
-      functionName: "allowance",
-      args: [account, poolTokenIn, addresses.universalRouter],
-      chainId,
-    });
-    const nowSeconds = Math.floor(Date.now() / 1000);
-    if (permit2Amount < amountIn || permit2Expiration <= nowSeconds) {
-      const permit2ApproveHash = await writeContract(config, {
-        address: addresses.permit2,
-        abi: PERMIT2_ALLOWANCE_ABI,
-        functionName: "approve",
-        args: [poolTokenIn, addresses.universalRouter, MAX_UINT160, nowSeconds + PERMIT2_ALLOWANCE_TTL_SECONDS],
-        chainId,
-      });
-      await waitForTransactionReceipt(config, { hash: permit2ApproveHash, chainId });
-    }
+    await approveExactViaPermit2(wagmiIo, { chainId, account, token: poolTokenIn, permit2: addresses.permit2, spender: addresses.universalRouter, amount: amountIn });
   }
 
   const path = encodePacked(["address", "uint24", "address"], [poolTokenIn, fee, poolTokenOut]);

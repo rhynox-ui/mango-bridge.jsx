@@ -19,12 +19,10 @@
 import { getAddress } from "viem";
 import { readContract, writeContract, waitForTransactionReceipt } from "wagmi/actions";
 import { config } from "./wagmi.js";
+import { approveExact } from "./exactApproval.js";
+import { wagmiIo } from "./approvalIo.js";
 import { isNative, UNISWAP_V3_ADDRESSES } from "./uniswapV3.js";
 
-// Standing approval -- same reasoning as uniswapV3.js's own MAX_UINT256
-// comment: an exact-size approval is consumed by the swap it authorises,
-// so it cost two wallet prompts on every trade, forever.
-const MAX_UINT256 = 2n ** 256n - 1n;
 
 
 export const SUSHISWAP_V2_ADDRESSES = {
@@ -88,11 +86,6 @@ const ROUTER_ABI = [
   },
 ];
 
-const ERC20_ALLOWANCE_ABI = [
-  { type: "function", name: "allowance", inputs: [{ name: "owner", type: "address" }, { name: "spender", type: "address" }], outputs: [{ type: "uint256" }], stateMutability: "view" },
-  { type: "function", name: "approve", inputs: [{ name: "spender", type: "address" }, { name: "amount", type: "uint256" }], outputs: [{ type: "bool" }], stateMutability: "nonpayable" },
-];
-
 export function sushiswapV2SupportsChain(chainId) {
   return Boolean(SUSHISWAP_V2_ADDRESSES[chainId]);
 }
@@ -140,23 +133,7 @@ export async function executeSushiSwapV2Swap({ chainId, account, tokenIn, tokenO
       chainId,
     });
   } else {
-    const currentAllowance = await readContract(config, {
-      address: getAddress(tokenIn),
-      abi: ERC20_ALLOWANCE_ABI,
-      functionName: "allowance",
-      args: [account, addresses.router],
-      chainId,
-    });
-    if (currentAllowance < amountIn) {
-      const approveHash = await writeContract(config, {
-        address: getAddress(tokenIn),
-        abi: ERC20_ALLOWANCE_ABI,
-        functionName: "approve",
-        args: [addresses.router, MAX_UINT256],
-        chainId,
-      });
-      await waitForTransactionReceipt(config, { hash: approveHash, chainId });
-    }
+    await approveExact(wagmiIo, { chainId, account, token: getAddress(tokenIn), spender: addresses.router, amount: amountIn });
     swapHash = await writeContract(config, {
       address: addresses.router,
       abi: ROUTER_ABI,

@@ -28,8 +28,10 @@
 // this repo's own uniswapV4.js for that.
 
 import { getAddress, encodeFunctionData } from "viem";
-import { readContract, writeContract, simulateContract, waitForTransactionReceipt } from "wagmi/actions";
+import { writeContract, simulateContract, waitForTransactionReceipt } from "wagmi/actions";
 import { config } from "./wagmi.js";
+import { approveExact } from "./exactApproval.js";
+import { wagmiIo } from "./approvalIo.js";
 
 export const NATIVE_PLACEHOLDER = "0x0000000000000000000000000000000000000000";
 
@@ -41,15 +43,6 @@ export const NATIVE_PLACEHOLDER = "0x0000000000000000000000000000000000000000";
 // WRAP_ETH recipient). Used below only when a fee is being collected
 // inline — otherwise the swap still pays the user directly, unchanged.
 const ADDRESS_THIS = "0x0000000000000000000000000000000000000002";
-
-// Standing approval, deliberately -- the same posture uniswapV4.js and
-// pancakeswapV3.js already take here via Permit2 (MAX_UINT160). These
-// used to approve the EXACT trade size, which is fully consumed by the
-// swap it authorises, so there was never leftover allowance and every
-// single trade cost the user TWO wallet prompts, forever. That was a
-// fair trade while this was a rare fallback path; it stopped being one
-// when same-chain EVM swaps started routing here as the primary path.
-const MAX_UINT256 = 2n ** 256n - 1n;
 
 
 // chainId -> real, verified contract addresses. See this file's own
@@ -262,11 +255,6 @@ const UNWRAP_WETH9_WITH_FEE_ABI = [{
   outputs: [],
 }];
 
-const ERC20_ALLOWANCE_ABI = [
-  { type: "function", name: "allowance", inputs: [{ name: "owner", type: "address" }, { name: "spender", type: "address" }], outputs: [{ type: "uint256" }], stateMutability: "view" },
-  { type: "function", name: "approve", inputs: [{ name: "spender", type: "address" }, { name: "amount", type: "uint256" }], outputs: [{ type: "bool" }], stateMutability: "nonpayable" },
-];
-
 export function uniswapV3SupportsChain(chainId) {
   return Boolean(UNISWAP_V3_ADDRESSES[chainId]);
 }
@@ -339,23 +327,7 @@ export async function executeUniswapV3Swap({ chainId, account, tokenIn, tokenOut
     await waitForTransactionReceipt(config, { hash: wrapHash, chainId });
   }
 
-  const currentAllowance = await readContract(config, {
-    address: poolTokenIn,
-    abi: ERC20_ALLOWANCE_ABI,
-    functionName: "allowance",
-    args: [account, addresses.swapRouter02],
-    chainId,
-  });
-  if (currentAllowance < amountIn) {
-    const approveHash = await writeContract(config, {
-      address: poolTokenIn,
-      abi: ERC20_ALLOWANCE_ABI,
-      functionName: "approve",
-      args: [addresses.swapRouter02, MAX_UINT256],
-      chainId,
-    });
-    await waitForTransactionReceipt(config, { hash: approveHash, chainId });
-  }
+  await approveExact(wagmiIo, { chainId, account, token: poolTokenIn, spender: addresses.swapRouter02, amount: amountIn });
 
   const swapParams = {
     tokenIn: poolTokenIn,

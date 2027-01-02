@@ -23,8 +23,10 @@
 // without an off-chain indexer.
 
 import { getAddress, encodeAbiParameters, encodePacked } from "viem";
-import { readContract, writeContract, simulateContract, waitForTransactionReceipt } from "wagmi/actions";
+import { writeContract, simulateContract, waitForTransactionReceipt } from "wagmi/actions";
 import { config } from "./wagmi.js";
+import { approveExactViaPermit2 } from "./exactApproval.js";
+import { wagmiIo } from "./approvalIo.js";
 import { NATIVE_PLACEHOLDER, isNative, UNISWAP_V3_ADDRESSES } from "./uniswapV3.js";
 
 // Universal Router (V2.1.1) per chain — verified source in uniswapV3.js's
@@ -54,8 +56,6 @@ const FEE_TIER_TICK_SPACING = [
 ];
 
 const NO_HOOKS = "0x0000000000000000000000000000000000000000";
-const MAX_UINT160 = 2n ** 160n - 1n;
-const PERMIT2_ALLOWANCE_TTL_SECONDS = 30 * 24 * 60 * 60;
 
 const V4_QUOTER_ABI = [{
   type: "function",
@@ -91,16 +91,6 @@ const UNIVERSAL_ROUTER_ABI = [{
   ],
   outputs: [],
 }];
-
-const ERC20_ALLOWANCE_ABI = [
-  { type: "function", name: "allowance", inputs: [{ name: "owner", type: "address" }, { name: "spender", type: "address" }], outputs: [{ type: "uint256" }], stateMutability: "view" },
-  { type: "function", name: "approve", inputs: [{ name: "spender", type: "address" }, { name: "amount", type: "uint256" }], outputs: [{ type: "bool" }], stateMutability: "nonpayable" },
-];
-
-const PERMIT2_ALLOWANCE_ABI = [
-  { type: "function", name: "allowance", inputs: [{ name: "owner", type: "address" }, { name: "token", type: "address" }, { name: "spender", type: "address" }], outputs: [{ name: "amount", type: "uint160" }, { name: "expiration", type: "uint48" }, { name: "nonce", type: "uint48" }], stateMutability: "view" },
-  { type: "function", name: "approve", inputs: [{ name: "token", type: "address" }, { name: "spender", type: "address" }, { name: "amount", type: "uint160" }, { name: "expiration", type: "uint48" }], outputs: [], stateMutability: "nonpayable" },
-];
 
 export function uniswapV4SupportsChain(chainId) {
   return Boolean(UNIVERSAL_ROUTER_ADDRESSES[chainId] && UNISWAP_V3_ADDRESSES[chainId]);
@@ -254,42 +244,7 @@ export async function executeUniswapV4Swap({ chainId, account, tokenIn, tokenOut
   const currencyOut = zeroForOne ? poolKey.currency1 : poolKey.currency0;
 
   if (!tokenInIsNative) {
-    const erc20Allowance = await readContract(config, {
-      address: currencyIn,
-      abi: ERC20_ALLOWANCE_ABI,
-      functionName: "allowance",
-      args: [account, PERMIT2_ADDRESS],
-      chainId,
-    });
-    if (erc20Allowance < amountIn) {
-      const approveHash = await writeContract(config, {
-        address: currencyIn,
-        abi: ERC20_ALLOWANCE_ABI,
-        functionName: "approve",
-        args: [PERMIT2_ADDRESS, MAX_UINT160],
-        chainId,
-      });
-      await waitForTransactionReceipt(config, { hash: approveHash, chainId });
-    }
-
-    const [permit2Amount, permit2Expiration] = await readContract(config, {
-      address: PERMIT2_ADDRESS,
-      abi: PERMIT2_ALLOWANCE_ABI,
-      functionName: "allowance",
-      args: [account, currencyIn, routerAddress],
-      chainId,
-    });
-    const nowSeconds = Math.floor(Date.now() / 1000);
-    if (permit2Amount < amountIn || permit2Expiration <= nowSeconds) {
-      const permit2ApproveHash = await writeContract(config, {
-        address: PERMIT2_ADDRESS,
-        abi: PERMIT2_ALLOWANCE_ABI,
-        functionName: "approve",
-        args: [currencyIn, routerAddress, MAX_UINT160, nowSeconds + PERMIT2_ALLOWANCE_TTL_SECONDS],
-        chainId,
-      });
-      await waitForTransactionReceipt(config, { hash: permit2ApproveHash, chainId });
-    }
+    await approveExactViaPermit2(wagmiIo, { chainId, account, token: currencyIn, permit2: PERMIT2_ADDRESS, spender: routerAddress, amount: amountIn });
   }
 
   const v4Input = encodeV4SwapActions({ poolKey, zeroForOne, amountIn, minAmountOut, currencyIn, currencyOut, feeBips, feeRecipient });
