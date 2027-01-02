@@ -95,6 +95,12 @@ await check("contract wallets are recognised, upgraded ordinary wallets are not 
 await check("errors in plain words", () => {
   assert(/declined/.test(b.bridgeProblem({ message: "User rejected" }, "ETH")) && /ETH/.test(b.bridgeProblem({ message: "x", cause: { message: "insufficient funds for gas" } }, "ETH")) && b.bridgeProblem(new Error("x"), "ETH") === null);
 });
+await check("CORE is in every token list of the Bridge and Swap tabs", () => {
+  const app = readFileSync(new URL("../src/App.jsx", import.meta.url), "utf8");
+  const mounts = app.split("<AssetDropdown").slice(1).map((m) => m.slice(0, m.indexOf("/>\n")));
+  assert(mounts.length === 6 && mounts.every((m) => m.includes("onCore={")), `${mounts.filter((m) => !m.includes("onCore={")).length} without CORE`);
+  assert((readFileSync(new URL("../src/CoreBridgePanel.jsx", import.meta.url), "utf8").match(/\["CORE", /g) ?? []).length === 2);
+});
 await check("every chain the bridge switches a wallet to is known to the wallet pop-up", () => {
   const src = readFileSync(new URL("../src/appkit.js", import.meta.url), "utf8");
   for (const k of ["core", "polygon", "optimism"]) assert(src.includes(`WALLET_ONLY_EVM_CHAINS.${k}`), k);

@@ -6,6 +6,9 @@
 // Every number is read again right before signing. Mango's fee is its own
 // transaction, asked for only after the transfer is confirmed. A transfer is
 // remembered on this device until it arrives, so closing the page loses nothing.
+//
+// The bridge carries USDT, USDC and ETH, not CORE itself. CORE is still in both
+// token lists: picking it (`value.core`) says which swap comes first or after.
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { formatUnits, parseUnits } from "viem";
@@ -107,7 +110,7 @@ function useNumbers(r, account, tick) {
   return state.key === key ? state : { drop: 0n };
 }
 
-function TokenSelect({ P, value, options, label, onChange, TokenIcon }) {
+function TokenSelect({ P, value, options, label, name = "Choose token", onChange, TokenIcon }) {
   const [open, setOpen] = useState(false);
   const box = useRef(null);
   useEffect(() => {
@@ -117,7 +120,7 @@ function TokenSelect({ P, value, options, label, onChange, TokenIcon }) {
   }, []);
   return (
     <div className="relative shrink-0" ref={box}>
-      <button onClick={() => setOpen((o) => !o)} aria-label="Choose token" className="flex items-center gap-1.5 pl-2 pr-2.5 py-1.5 rounded-full" style={{ background: P.pillBg }}>
+      <button onClick={() => setOpen((o) => !o)} aria-label={name} className="flex items-center gap-1.5 pl-2 pr-2.5 py-1.5 rounded-full" style={{ background: P.pillBg }}>
         <TokenIcon symbol={value} size={18} /><span className="text-[14px] font-semibold" style={{ color: P.textPrimary }}>{label(value)}</span><ChevronDown size={13} color={P.textMuted} />
       </button>
       {open && (
@@ -156,7 +159,7 @@ function Transfer({ P, t, chainName, onTradeCore, onDismiss }) {
   );
 }
 
-export default function CoreBridgePanel({ P, value, onChange, onPickFrom, onPickTo, onConnect, onSent, onArrived, onTradeCore, ChainPicker, fromOrder, toOrder, TokenIcon, chainName, ethUsd }) {
+export default function CoreBridgePanel({ P, value, onChange, onPickFrom, onPickTo, onConnect, onSent, onArrived, onTradeCore, onBuyBridged, ChainPicker, fromOrder, toOrder, TokenIcon, chainName, ethUsd }) {
   const { chain, out } = value;
   const { address: account } = useAccount();
   const options = Object.keys(BRIDGE_CHAINS[chain].tokens);
@@ -179,7 +182,7 @@ export default function CoreBridgePanel({ P, value, onChange, onPickFrom, onPick
   const parts = raw ? split(raw, r, usd, account) : null;
   const arriving = parts ? receives(parts.send, r, exit?.bps ?? 0) : null;
   const spendable = balance == null ? null : !r.src.native ? balance : lzFee == null || gas == null ? null : balance > lzFee + gas ? balance - lzFee - gas : 0n;
-  const label = (s) => (out ? CORE_TOKENS[s].symbol : tokenLabel(chain, s));
+  const label = (s) => (s === "CORE" ? "CORE" : out ? CORE_TOKENS[s].symbol : tokenLabel(chain, s));
   const gotSymbol = r.dst.native ? "ETH" : r.dst.symbol;
   const feeText = lzFee == null ? "…" : `${text(lzFee, 18)} ${r.src.gas}`;
 
@@ -278,7 +281,7 @@ export default function CoreBridgePanel({ P, value, onChange, onPickFrom, onPick
         <AmountBox P={P} danger={!!raw && spendable != null && raw > spendable}>
           <input value={amount} onChange={(e) => { const v = e.target.value.replace(",", "."); if (/^\d*\.?\d*$/.test(v)) setAmount(v); }} placeholder="0" inputMode="decimal" aria-label="Amount to bridge" className="font-display bg-transparent font-semibold w-full min-w-0" style={{ color: P.textPrimary, fontSize: amount.length > 12 ? 16 : 24 }} />
           <MaxButton P={P} disabled={spendable == null} onClick={() => setAmount(formatUnits(spendable, r.src.decimals))} />
-          <TokenSelect P={P} value={sym} options={options} label={label} onChange={setPicked} TokenIcon={TokenIcon} />
+          <TokenSelect P={P} value={sym} options={out ? ["CORE", ...options] : options} label={label} onChange={(s) => { onChange({ chain, out, core: s === "CORE" }); if (s !== "CORE") setPicked(s); }} TokenIcon={TokenIcon} />
         </AmountBox>
       </BridgeCard>
 
@@ -288,10 +291,23 @@ export default function CoreBridgePanel({ P, value, onChange, onPickFrom, onPick
         <div className="flex items-center justify-between mb-3"><ChainPicker value={out ? chain : "core"} onChange={onPickTo} P={P} chainOrder={toOrder} /></div>
         <AmountBox P={P}>
           <span className="font-display text-[24px] font-semibold truncate" style={{ color: arriving ? P.textPrimary : P.textMuted }}>{arriving ? text(arriving, r.dst.decimals) : "0"}</span>
-          <span className="flex items-center gap-1.5 pl-2 pr-3 py-1.5 rounded-full shrink-0" style={{ background: P.pillBg }}><TokenIcon symbol={sym} size={18} /><span className="text-[14px] font-semibold" style={{ color: P.textPrimary }}>{gotSymbol}</span></span>
+          {out
+            ? <span className="flex items-center gap-1.5 pl-2 pr-3 py-1.5 rounded-full shrink-0" style={{ background: P.pillBg }}><TokenIcon symbol={sym} size={18} /><span className="text-[14px] font-semibold" style={{ color: P.textPrimary }}>{gotSymbol}</span></span>
+            : <TokenSelect P={P} value={sym} options={["CORE", sym]} label={(s) => (s === "CORE" ? "CORE" : gotSymbol)} name="Choose token to receive" onChange={(s) => onChange({ chain, out, core: s === "CORE" })} TokenIcon={TokenIcon} />}
         </AmountBox>
         {drop > 0n && <div className="text-[12px] mt-2" style={{ color: P.textSecondary }}>Plus {text(drop, 18)} CORE, so you can pay network fees on Core.</div>}
       </BridgeCard>
+
+      {value.core && (
+        <div className="mt-3 rounded-xl px-3.5 py-3 text-[12.5px] flex flex-col gap-2" style={{ background: P.input, border: `1px solid ${CORE_ORANGE}`, color: P.textPrimary }}>
+          {out
+            ? <>
+              <div>CORE can't cross the bridge itself. Swap it for {r.src.symbol} first, then bridge that to {chainName(chain)}.</div>
+              <button onClick={() => onBuyBridged(CORE_TOKENS[sym].address.toLowerCase())} className="self-start px-3.5 py-1.5 rounded-full text-[12.5px] font-semibold" style={{ background: P.ctaBg, color: P.ctaText }}>Swap CORE for {r.src.symbol}</button>
+            </>
+            : <div>To get CORE: your {gotSymbol} arrives on Core first. Then tap "Swap it for CORE" here to turn it into CORE.</div>}
+        </div>
+      )}
 
       <FeeRow P={P} feeLabel={<>Bridge fee {feeText}</>} right="A few minutes" open={detailsOpen} onToggle={() => setDetailsOpen((o) => !o)} />
       {detailsOpen && (

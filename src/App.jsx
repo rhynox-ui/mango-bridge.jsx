@@ -1180,6 +1180,7 @@ function AssetIcon({ symbol, size = 18, chainId, address, logoUrl }) {
   // (see the import comment above), confirming TokenWBTC/AVAX/HYPE/XPL all
   // genuinely exist and render. USDG, USDT0, and anything else not in this
   // confirmed set use the hand-drawn fallback.
+  if (symbol === "CORE") return <CoreIcon size={size} />;
   const STATIC_ICONS = { ETH: TokenETH, USDC: TokenUSDC, USDT: TokenUSDT, BNB: TokenBNB, WBTC: TokenWBTC, AVAX: TokenAVAX, HYPE: TokenHYPE, XPL: TokenXPL };
   if (STATIC_ICONS[symbol]) {
     const Icon = STATIC_ICONS[symbol];
@@ -1255,7 +1256,7 @@ function nearTokenCandidate(text) {
   return id.length >= 2 && id.length <= 64 && NEAR_TOKEN_ID.test(id) ? id : null;
 }
 
-function AssetDropdown({ assetIdx, setAssetIdx, chainId, P, balances, balancesLoading, onOpen, customToken, onCustomTokenSelect, allowCustomToken = true, discoveredLogos, openSignal, hideTrigger = false, onNearToken }) {
+function AssetDropdown({ assetIdx, setAssetIdx, chainId, P, balances, balancesLoading, onOpen, customToken, onCustomTokenSelect, allowCustomToken = true, discoveredLogos, openSignal, hideTrigger = false, onNearToken, onCore }) {
   const [open, setOpen] = useState(false);
   // Lets something OUTSIDE this component open the picker — the Swap
   // layout's own "Search" button, which is the mobile app's entry point
@@ -1547,6 +1548,16 @@ function AssetDropdown({ assetIdx, setAssetIdx, chainId, P, balances, balancesLo
             </div>
           )}
           <div className="overflow-y-auto">
+            {/* CORE lives on its own chain with its own routes, so picking it hands over to them. */}
+            {onCore && isMainnet() && !looksLikeAddress && "CORE".includes(upperQuery) && (
+              <button onClick={() => { onCore(); setOpen(false); setQuery(""); }} className="w-full flex items-center gap-2.5 px-3 py-2.5 text-left">
+                <AssetIcon symbol="CORE" size={22} />
+                <div className="flex flex-col">
+                  <span className="text-[13px] font-medium" style={{ color: P.textPrimary }}>CORE</span>
+                  <span className="text-[11px]" style={{ color: P.textMuted }}>Core</span>
+                </div>
+              </button>
+            )}
             {!looksLikeAddress && ASSETS.map((a, i) => {
               if (upperQuery && !a.symbol.includes(upperQuery)) return null;
               // Real balance for this specific asset, if we have a fetched
@@ -1593,7 +1604,7 @@ function AssetDropdown({ assetIdx, setAssetIdx, chainId, P, balances, balancesLo
                 </div>
               </button>
             )}
-            {trimmedQuery && !looksLikeAddress && matchingAssetCount === 0 && matchingCustomTokenCount === 0 && !(onNearToken && nearTokenCandidate(trimmedQuery)) && (
+            {trimmedQuery && !looksLikeAddress && matchingAssetCount === 0 && matchingCustomTokenCount === 0 && !(onCore && isMainnet() && "CORE".includes(upperQuery)) && !(onNearToken && nearTokenCandidate(trimmedQuery)) && (
               <div className="px-3 py-3 text-[11.5px]" style={{ color: P.textMuted }}>
                 {supportsCustomTokens
                   ? `No matching token — paste a full ${isSolanaChain ? "mint" : "contract"} address to add a new one.`
@@ -4702,10 +4713,10 @@ export default function MangoBridge() {
   // Connect button and account pill are the NEAR wallet's.
   const nearSigner = nearSwapOn || nearSendOn;
   /** Core on one side of Bridge; the other side stays if Core's bridge reaches it. */
-  function startCoreBridge(out, other) {
+  function startCoreBridge(out, other, core = false) {
     setNearMode(false);
     setNearSend(false);
-    setCoreBridge({ out, chain: BRIDGE_CHAINS[other] ? other : "base" });
+    setCoreBridge({ out, chain: BRIDGE_CHAINS[other] ? other : "base", core });
   }
   /** Leaves Core's form when a side changes to a chain it doesn't reach. */
   function pickCoreBridgeSide(side, id) {
@@ -5624,6 +5635,7 @@ export default function MangoBridge() {
                       {!nearSwapOn && (
                       <AssetDropdown
                         hideTrigger
+                        onCore={() => setTab("core")}
                         openSignal={topSearchSignal}
                         onNearToken={isMainnet() ? (id) => { setNearSwapPreset({ id, n: Date.now() }); setNearSwap(true); } : undefined}
                         assetIdx={toAssetIdx}
@@ -5686,6 +5698,7 @@ export default function MangoBridge() {
                   onSent={handleCoreBridgeSent}
                   onArrived={handleCoreBridgeArrived}
                   onTradeCore={(address) => openCore(address, "sell")}
+                  onBuyBridged={(address) => openCore(address, "buy")}
                   ChainPicker={ChainDropdown}
                   fromOrder={coreBridgeOrder(bridgeFromChainOrder)}
                   toOrder={coreBridgeOrder(bridgeToChainOrder)}
@@ -5708,6 +5721,7 @@ export default function MangoBridge() {
                       chainId={chainKey}
                       P={P}
                       allowCustomToken={false}
+                      onCore={() => startCoreBridge(false, chainKey, true)}
                       discoveredLogos={discoveredAssetLogos}
                     />
                   )}
@@ -5773,7 +5787,7 @@ export default function MangoBridge() {
                   <div className="flex gap-2">
                     <SwapSideCard P={P} label="You pay" danger={insufficient}>
                       <div className="flex items-center justify-between gap-1.5">
-                        <AssetDropdown assetIdx={fromAssetIdx} setAssetIdx={handleFromAssetChange} chainId={from} P={P} balances={fromChainBalances} balancesLoading={balancesLoading} onOpen={refreshFromChainBalances} customToken={fromCustomToken} onCustomTokenSelect={handleFromCustomTokenSelect} allowCustomToken discoveredLogos={discoveredAssetLogos} />
+                        <AssetDropdown assetIdx={fromAssetIdx} setAssetIdx={handleFromAssetChange} chainId={from} P={P} balances={fromChainBalances} balancesLoading={balancesLoading} onOpen={refreshFromChainBalances} customToken={fromCustomToken} onCustomTokenSelect={handleFromCustomTokenSelect} allowCustomToken onCore={() => setTab("core")} discoveredLogos={discoveredAssetLogos} />
                         <input
                           type="number"
                           min="0"
@@ -5794,7 +5808,7 @@ export default function MangoBridge() {
                     </SwapSideCard>
                     <SwapSideCard P={P} label="You receive">
                       <div className="flex items-center justify-between gap-1.5">
-                        <AssetDropdown assetIdx={toAssetIdx} setAssetIdx={handleToAssetChange} chainId={to} P={P} customToken={toCustomToken} onCustomTokenSelect={handleToCustomTokenSelect} allowCustomToken discoveredLogos={discoveredAssetLogos} />
+                        <AssetDropdown assetIdx={toAssetIdx} setAssetIdx={handleToAssetChange} chainId={to} P={P} customToken={toCustomToken} onCustomTokenSelect={handleToCustomTokenSelect} allowCustomToken onCore={() => setTab("core")} discoveredLogos={discoveredAssetLogos} />
                         <span className="font-display text-[19px] font-semibold truncate" style={{ color: amtNum > 0 && received !== null ? P.textPrimary : P.textMuted }}>
                           {amtNum > 0 ? (received !== null ? fmt(received, 4) : "—") : "—"}
                         </span>
@@ -5841,7 +5855,7 @@ export default function MangoBridge() {
                     style={{ color: P.textPrimary }}
                   />
                   <MaxButton P={P} disabled={availableBalance === null} onClick={setMax} />
-                  <AssetDropdown assetIdx={fromAssetIdx} setAssetIdx={handleFromAssetChange} chainId={from} P={P} balances={fromChainBalances} balancesLoading={balancesLoading} onOpen={refreshFromChainBalances} customToken={fromCustomToken} onCustomTokenSelect={handleFromCustomTokenSelect} allowCustomToken={isSwapTab} discoveredLogos={discoveredAssetLogos} />
+                  <AssetDropdown assetIdx={fromAssetIdx} setAssetIdx={handleFromAssetChange} chainId={from} P={P} balances={fromChainBalances} balancesLoading={balancesLoading} onOpen={refreshFromChainBalances} customToken={fromCustomToken} onCustomTokenSelect={handleFromCustomTokenSelect} allowCustomToken={isSwapTab} onCore={() => (isSwapTab ? setTab("core") : startCoreBridge(true, to, true))} discoveredLogos={discoveredAssetLogos} />
                 </AmountBox>
                 {/* Ported from the mobile Swap screen's own percent row.
                     Swap-only: it's a trading affordance ("put a quarter
@@ -5925,7 +5939,7 @@ export default function MangoBridge() {
                     <span className="font-display text-[24px] font-semibold" style={{ color: amtNum > 0 && received !== null ? P.textPrimary : P.textMuted }}>
                       {amtNum > 0 ? (received !== null ? fmt(received, 4) : "—") : "0"}
                     </span>
-                    <AssetDropdown assetIdx={toAssetIdx} setAssetIdx={handleToAssetChange} chainId={to} P={P} customToken={toCustomToken} onCustomTokenSelect={handleToCustomTokenSelect} allowCustomToken={isSwapTab} discoveredLogos={discoveredAssetLogos} />
+                    <AssetDropdown assetIdx={toAssetIdx} setAssetIdx={handleToAssetChange} chainId={to} P={P} customToken={toCustomToken} onCustomTokenSelect={handleToCustomTokenSelect} allowCustomToken={isSwapTab} onCore={() => (isSwapTab ? setTab("core") : startCoreBridge(false, from, true))} discoveredLogos={discoveredAssetLogos} />
                   </AmountBox>
                   {amtNum > 0 && received === null && (
                     <div className="text-[11.5px] mt-1.5" style={{ color: P.textMuted }}>
