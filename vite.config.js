@@ -12,5 +12,7 @@ export default defineConfig({
   plugins: [react(), nodePolyfills({ include: ["buffer"] })],
   build: {
     sourcemap: true,
+    // airdrop.html is its own page at /airdrop.
+    rollupOptions: { input: ["index.html", "airdrop.html"] },
   },
 });

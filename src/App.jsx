@@ -3315,6 +3315,9 @@ const DOC_GROUPS = [
     { id: "wallet-overview", title: "Mango Wallet" },
     { id: "telegram-bot", title: "Telegram Bot" },
   ] },
+  { label: "$MANGO", pages: [
+    { id: "airdrop", title: "Community airdrop" },
+  ] },
   { label: "Trust & security", pages: [
     { id: "custody", title: "Custody" },
     { id: "privacy", title: "Privacy policy" },
@@ -3573,6 +3576,21 @@ const DOC_CONTENT = {
         <li>XPL — Plasma's native asset</li>
         <li>OKB — X Layer's native asset</li>
       </ul>
+    </>
+  ),
+  "airdrop": (P) => (
+    <>
+      <p className="mb-3">Part of $MANGO goes to Core community members who left their wallet address under the launch post on X. Each listed wallet gets 7,500 $MANGO.</p>
+      <p className="font-medium mb-1" style={{ color: P.textPrimary }}>Check your wallet</p>
+      <p className="mb-3">Open <a href="/airdrop" className="font-medium underline underline-offset-2" style={{ color: P.textPrimary }}>mangoprotocol.site/airdrop</a> and paste your address. Checking is free and needs no wallet connection.</p>
+      <p className="font-medium mb-1" style={{ color: P.textPrimary }}>Claiming</p>
+      <ul className="list-disc ml-5 mb-3 flex flex-col gap-1">
+        <li>The tokens sit in a contract on Core. Claiming can only be opened when it holds enough for every wallet that hasn't claimed yet.</li>
+        <li>When claiming opens, connect the listed wallet on the same page and press Claim. The tokens go straight to that wallet, once.</li>
+        <li>You pay only Core's network fee, so keep a little CORE in the wallet.</li>
+        <li>Mango's admin wallet keeps the list and can open or close claiming. While claiming is open it can't take the tokens out.</li>
+      </ul>
+      <DocCallout P={P}>The opening is announced on <a href="https://x.com/Mango_protocol" target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">@Mango_protocol</a>. Mango never asks for your seed phrase, and never asks for a payment to claim.</DocCallout>
     </>
   ),
   "core": (P, goTo) => (
