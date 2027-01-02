@@ -3590,7 +3590,7 @@ const DOC_CONTENT = {
         <li>You pay only Core's network fee, so keep a little CORE in the wallet.</li>
         <li>Mango's admin wallet keeps the list and can open or close claiming. While claiming is open it can't take the tokens out.</li>
       </ul>
-      <DocCallout P={P}>The opening is announced on <a href="https://x.com/Mango_protocol" target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">@Mango_protocol</a>. Mango never asks for your seed phrase, and never asks for a payment to claim.</DocCallout>
+      <DocCallout P={P}>The opening is announced on <a href="https://x.com/Mango_protocol" target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">@Mango_protocol</a>.</DocCallout>
     </>
   ),
   "core": (P, goTo) => (

@@ -8,7 +8,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Check, Loader2 } from "lucide-react";
 import { erc20Abi } from "./coreChain.js";
 import {
-  airdropProblem, allocationCalls, amountText, changedRows, cleanAddress, depositCall, deployCall, LIST, LIST_AMOUNT, parseList, readList, setOpenCall, setTokenCall, withdrawCall,
+  airdropProblem, listCalls, amountText, changedRows, cleanAddress, depositCall, deployCall, LIST, LIST_AMOUNT, parseList, readList, setOpenCall, setTokenCall, withdrawCall,
 } from "./airdrop.js";
 
 const ORANGE = "#FF9211";
@@ -37,8 +37,8 @@ export default function AirdropAdmin({ P, account, drop, refresh, client, send }
   const [wallet, setWallet] = useState(null); // the admin wallet's own balance of the token
   const [sure, setSure] = useState(false);
 
-  const loadList = async () => { if (drop.deployed) setList(await readList(client(), drop.walletCount)); };
-  useEffect(() => { loadList().catch(() => {}); }, [drop.deployed, drop.walletCount, drop.unclaimed, drop.claimedCount]); // eslint-disable-line react-hooks/exhaustive-deps
+  const loadList = async (d = drop) => { if (d?.deployed) setList(await readList(client(), d)); };
+  useEffect(() => { loadList().catch(() => {}); }, [drop.deployed, drop.root, drop.claimedCount]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (drop.token) client().readContract({ address: drop.token, abi: erc20Abi, functionName: "balanceOf", args: [account] }).then(setWallet, () => {}); }, [drop, account]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The pasted token: show what it is before it is set.
@@ -56,8 +56,8 @@ export default function AirdropAdmin({ P, account, drop, refresh, client, send }
     setJob({ id, step: "Preparing…" });
     try {
       for (const [i, c] of calls.entries()) await send(account, c, (s) => setJob({ id, step: calls.length > 1 ? `${i + 1} of ${calls.length}: ${s}` : s }));
-      await refresh();
-      await loadList().catch(() => {});
+      const now = await refresh();
+      if (now) await loadList(now).catch(() => {});
       setJob({ id, ok });
       return true;
     } catch (e) {
@@ -86,7 +86,8 @@ export default function AirdropAdmin({ P, account, drop, refresh, client, send }
 
   const known = useMemo(() => new Set(list.map((e) => e.wallet)), [list]);
   const missing = LIST.filter((w) => !known.has(w)).map((w) => ({ wallet: w, amount: LIST_AMOUNT }));
-  const loaded = drop.deployed && list.length === drop.walletCount && missing.length === 0;
+  const loadCalls = useMemo(() => (drop.deployed ? listCalls(missing, drop.entries) : listCalls(missing)), [known, drop.root, drop.deployed]); // eslint-disable-line react-hooks/exhaustive-deps
+  const loaded = drop.deployed && list.length === drop.entries.size && missing.length === 0;
   const pasted = useMemo(() => parseList(text, standard), [text, standard]);
   const changes = changedRows(pasted.rows, list);
   const short_ = drop.deployed ? (drop.unclaimed > drop.balance ? drop.unclaimed - drop.balance : 0n) : 0n;
@@ -109,7 +110,7 @@ export default function AirdropAdmin({ P, account, drop, refresh, client, send }
       <Step P={P} n={2} title="Load the wallets" done={loaded}>
         {loaded
           ? <p>{list.filter((e) => e.amount > 0n).length} wallets are in the contract.</p>
-          : <><p>{missing.length} wallets from the list, {amountText(LIST_AMOUNT)} tokens each, {amountText(LIST_AMOUNT * BigInt(missing.length))} in total.</p><Button id="load" disabled={!drop.deployed || list.length !== drop.walletCount} onClick={() => run("load", allocationCalls(missing), "All wallets are loaded.")}>Load {missing.length} wallets</Button></>}
+          : <><p>{missing.length} wallets from the list, {amountText(LIST_AMOUNT)} tokens each, {amountText(LIST_AMOUNT * BigInt(missing.length))} in total.</p><p>{loadCalls.length === 1 ? "One confirmation" : `${loadCalls.length} confirmations`}. The network fee is about {(0.01 + missing.length * 0.00055).toFixed(2)} CORE. Your wallet may show a higher maximum.</p><Button id="load" disabled={!drop.deployed || list.length !== drop.entries.size} onClick={() => run("load", loadCalls, "All wallets are loaded.")}>Load {missing.length} wallets</Button></>}
         <Note id="load" />
       </Step>
 
@@ -156,12 +157,12 @@ export default function AirdropAdmin({ P, account, drop, refresh, client, send }
           {pasted.bad.length > 0 && <p className="break-all" style={{ color: LOSS }}>Can't read {pasted.bad.length === 1 ? "this line" : `${pasted.bad.length} lines`}: {pasted.bad.slice(0, 3).join(" · ")}</p>}
           {pasted.rows.length > 0 && <p>{changes.length} of {pasted.rows.length} wallets will change.</p>}
           {drop.open && <p>Claiming is open, so the contract must already hold enough for what you add.</p>}
-          <Button id="change" disabled={!changes.length || pasted.bad.length > 0} onClick={async () => { if (await run("change", allocationCalls(changes), "Saved.")) setText(""); }}>Save changes</Button>
+          <Button id="change" disabled={!changes.length || pasted.bad.length > 0} onClick={async () => { if (await run("change", listCalls(changes, drop.entries), "Saved.")) setText(""); }}>Save changes</Button>
           <Note id="change" />
         </section>
       )}
 
-      {drop.deployed && drop.walletCount > 0 && (
+      {drop.deployed && drop.entries.size > 0 && (
         <section className="rounded-2xl p-4 text-[13px]" style={{ background: P.panel, border: `1px solid ${P.panelBorder}`, color: P.textSecondary }}>
           <h3 className="text-[15px] font-semibold" style={{ color: P.textPrimary }}>Wallets ({list.filter((e) => e.amount > 0n).length})</h3>
           <input aria-label="Find a wallet" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find a wallet" autoCapitalize="none" className="mt-2 w-full rounded-xl px-3 py-2.5 text-[13px] font-mono" style={field} />

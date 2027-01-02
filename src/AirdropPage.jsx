@@ -13,7 +13,7 @@ import { config } from "./wagmi.js";
 import { GAIN, PALETTE } from "./theme.js";
 import { MangoLogo } from "./MangoLogo.jsx";
 import { CORE_CHAIN_ID, CORE_EXPLORER } from "./coreChain.js";
-import { AIRDROP_ADDRESS, AIRDROP_ADMIN, airdropProblem, amountText, claimCall, cleanAddress, readDrop, readWallet } from "./airdrop.js";
+import { AIRDROP_ADDRESS, AIRDROP_ADMIN, confirmed, airdropProblem, amountText, claimCall, cleanAddress, readDrop, readWallet } from "./airdrop.js";
 import AirdropAdmin from "./AirdropAdmin.jsx";
 
 const ORANGE = "#FF9211";
@@ -31,7 +31,7 @@ export async function sendOnCore(account, call, onStep) {
   onStep("Confirm in your wallet");
   const hash = await sendTransaction(config, { account, chainId: CORE_CHAIN_ID, to: call.to, data: call.data });
   onStep("Waiting for Core to confirm…");
-  const receipt = await c.waitForTransactionReceipt({ hash, timeout: 180_000 });
+  const receipt = await confirmed(c, hash);
   if (receipt.status !== "success") throw new Error("Core rejected the transaction.");
   return hash;
 }
@@ -67,11 +67,12 @@ export default function AirdropPage() {
   // A connected wallet is checked by itself.
   useEffect(() => { if (account) { setTyped(account); check(account); } }, [account, check]);
   // Claiming opens or closes while someone is looking: read their result again.
-  useEffect(() => { if (result?.wallet && drop) readWallet(client(), result.wallet, drop).then((r) => setResult((now) => (now?.wallet === result.wallet ? { ...now, ...r } : now))).catch(() => {}); }, [drop?.open]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (result?.wallet && drop) readWallet(client(), result.wallet, drop).then((r) => setResult((now) => (now?.wallet === result.wallet ? { ...now, ...r } : now))).catch(() => {}); }, [drop?.open, drop?.root]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function doClaim() {
     try {
-      const hash = await sendOnCore(account, claimCall(), (step) => setClaim({ step }));
+      const now = await readDrop(client()); // the newest list, so the proof fits
+      const hash = await sendOnCore(account, claimCall(now, account.toLowerCase()), (step) => setClaim({ step }));
       setClaim({ hash });
       setResult((r) => ({ ...r, claimed: true }));
       refresh();
@@ -140,7 +141,7 @@ export default function AirdropPage() {
         <ul className="mt-5 flex flex-col gap-2 text-[13px] leading-relaxed" style={{ color: P.textSecondary }}>
           <li>Checking is free and needs no wallet connection.</li>
           <li>{drop?.open ? "Claiming is open. You need a little CORE for the network fee." : wasOpen ? "Claiming is closed." : <>We'll announce when claiming opens on <a href="https://x.com/Mango_protocol" target="_blank" rel="noopener noreferrer" className="underline underline-offset-2" style={{ color: P.textPrimary }}>@Mango_protocol</a>.</>}</li>
-          <li>Claim only on mangoprotocol.site/airdrop. Mango never asks for your seed phrase or a payment.</li>
+          <li>Claim only on mangoprotocol.site/airdrop.</li>
           {drop?.token && <li className="break-all">Token: <a href={`${CORE_EXPLORER}/token/${drop.token}`} target="_blank" rel="noopener noreferrer" className="font-mono underline underline-offset-2" style={{ color: P.textPrimary }}>{drop.token}</a></li>}
           {drop?.deployed && <li className="break-all">Airdrop contract: <a href={`${CORE_EXPLORER}/address/${AIRDROP_ADDRESS}`} target="_blank" rel="noopener noreferrer" className="font-mono underline underline-offset-2" style={{ color: P.textPrimary }}>{AIRDROP_ADDRESS}</a></li>}
         </ul>
