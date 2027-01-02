@@ -95,6 +95,7 @@ export default function AirdropAdmin({ P, account, drop, refresh, client, send }
   const loadCalls = useMemo(() => listCalls(rows, drop.deployed ? drop.entries : undefined), [rows, drop.root, drop.deployed]); // eslint-disable-line react-hooks/exhaustive-deps
   const added = rows.filter((r) => !BUILT_IN.has(r.wallet)).length;
   const changes = changedRows(pasted.rows, list);
+  const fresh = changes.filter((r) => !drop.entries.has(r.wallet)).length;
   const short_ = drop.deployed ? (drop.unclaimed > drop.balance ? drop.unclaimed - drop.balance : 0n) : 0n;
   const funded = !!drop.token && drop.unclaimed > 0n && short_ === 0n;
   const active = `${list.filter((e) => e.amount > 0n).length} wallets`;
@@ -135,6 +136,18 @@ export default function AirdropAdmin({ P, account, drop, refresh, client, send }
         <Note id="load" />
       </Step>
 
+      {loaded && (
+        <section className="rounded-2xl p-4 flex flex-col gap-2.5 text-[13px] leading-relaxed" style={{ background: P.panel, border: `1px solid ${P.panelBorder}`, color: P.textSecondary }}>
+          <h3 className="text-[15px] font-semibold" style={{ color: P.textPrimary }}>Add more wallets</h3>
+          <p>Paste new wallets here, one per line. To give a different amount, write it after the address: <span className="font-mono">0x… 10000</span>. This also changes a wallet that is already in; 0 removes it. Wallets that already claimed stay as they are.</p>
+          {pasteBox}
+          {pasted.rows.length > 0 && <p>{fresh} new{changes.length > fresh ? `, ${changes.length - fresh} changed` : ""}{pasted.rows.length > changes.length ? `, ${pasted.rows.length - changes.length} already in` : ""}.</p>}
+          {drop.open && <p>Claiming is open, so the contract must already hold enough for what you add.</p>}
+          <Button id="change" disabled={!changes.length || pasted.bad.length > 0} onClick={async () => { if (await run("change", listCalls(changes, drop.entries), fresh === changes.length ? (fresh === 1 ? "1 wallet added." : `${fresh} wallets added.`) : "Saved.")) setText(""); }}>{changes.length && fresh < changes.length ? "Save changes" : fresh === 1 ? "Add 1 wallet" : fresh ? `Add ${fresh} wallets` : "Add wallets"}</Button>
+          <Note id="change" />
+        </section>
+      )}
+
       <Step P={P} n={3} title="Set the token" done={!!drop.token}>
         {drop.token && <p className="break-all">Now: <b style={{ color: P.textPrimary }}>{drop.symbol}</b> <span className="font-mono">{drop.token}</span></p>}
         {drop.claimedCount > 0 ? <p>Wallets have claimed this token, so it can't be changed.</p> : (
@@ -168,18 +181,6 @@ export default function AirdropAdmin({ P, account, drop, refresh, client, send }
         {!drop.open && !(funded && loaded) && <p>Finish the steps above first.</p>}
         <Note id="open" />
       </Step>
-
-      {loaded && (
-        <section className="rounded-2xl p-4 flex flex-col gap-2.5 text-[13px] leading-relaxed" style={{ background: P.panel, border: `1px solid ${P.panelBorder}`, color: P.textSecondary }}>
-          <h3 className="text-[15px] font-semibold" style={{ color: P.textPrimary }}>Add or change wallets</h3>
-          <p>Paste new wallets here, one per line. To give a different amount, write it after the address: <span className="font-mono">0x… 10000</span>. An amount of 0 removes the wallet. Wallets that already claimed stay as they are.</p>
-          {pasteBox}
-          {pasted.rows.length > 0 && <p>{changes.length} of {pasted.rows.length} wallets will change.</p>}
-          {drop.open && <p>Claiming is open, so the contract must already hold enough for what you add.</p>}
-          <Button id="change" disabled={!changes.length || pasted.bad.length > 0} onClick={async () => { if (await run("change", listCalls(changes, drop.entries), "Saved.")) setText(""); }}>Save changes</Button>
-          <Note id="change" />
-        </section>
-      )}
 
       {drop.deployed && drop.entries.size > 0 && (
         <section className="rounded-2xl p-4 text-[13px]" style={{ background: P.panel, border: `1px solid ${P.panelBorder}`, color: P.textSecondary }}>
