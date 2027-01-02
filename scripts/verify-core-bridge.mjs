@@ -43,6 +43,26 @@ await check("from Core: Core's bridge, the right chain number, ETH unwrapped, no
     assert(!b.approvals(r, 5n, 0n).length);
   }
 });
+await check("CORE: swapped first, without a second Mango fee, for the sender only", async () => {
+  const quote = { side: "buy", venue: "archerswap", token: b.CORE_TOKENS.USDT.address, send: U(1000, 18), contractMin: 6_600_000n, router: "0x74F56a7560eF0C72Cf6D677e3f5f51C2D579fF15", path: ["0x40375C92d9FAf44d2f9db9Bd9ba41a3317a2404f", b.CORE_TOKENS.USDT.address] };
+  const c = b.coreInCall(quote, ME, 1000);
+  assert(c.kind === "trade" && same(c.to, quote.router) && c.value === U(1000, 18) && c.data.toLowerCase().includes(ME.slice(2)));
+  const client = { readContract: async ({ functionName, args }) => { if (functionName === "curves") return [0n, 0n]; return [args[0], args[0] / 147_000_000_000_000n]; } };
+  const q = await b.quoteCoreIn(client, "USDT", U(1000, 18));
+  assert(q.fee === 0n && q.send === U(1000, 18), "no fee on the swap leg");
+  assert(q.contractMin === (q.gross * 9900n) / 10000n, "1% slippage");
+});
+await check("CORE: what can be sent leaves the bridge fee and network fees", () => {
+  assert(b.spendableCore(U(1000, 18), U(280, 18), U(1, 17)) === U(1000, 18) - U(280, 18) - U(2, 17) - U(5, 16));
+  assert(b.spendableCore(U(100, 18), U(280, 18), 1n) === 0n);
+});
+await check("CORE: the swapped amount is only what this wallet got of this token", () => {
+  const ev = parseAbi(["event Transfer(address indexed from, address indexed to, uint256 value)"]);
+  const OTHER = "0x2222222222222222222222222222222222222222";
+  const log = (address, to, n) => ({ address, topics: encodeEventTopics({ abi: ev, eventName: "Transfer", args: { from: OTHER, to } }), data: encodeAbiParameters([{ type: "uint256" }], [n]) });
+  const T = b.CORE_TOKENS.USDT.address;
+  assert(b.swappedAmount([log(T, ME, 5n), log(T, OTHER, 7n), log(b.CORE_TOKENS.USDC.address, ME, 9n)], T, ME) === 5n);
+});
 await check("approvals are for the exact amount, and only when needed", () => {
   const r = b.route("bnb", "USDT", false);
   const [a, ...rest] = b.approvals(r, 5n, 0n);

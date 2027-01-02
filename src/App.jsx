@@ -3487,6 +3487,7 @@ const DOC_CONTENT = {
         <li>USDT and USDC with Ethereum, BNB Chain, Arbitrum One, Avalanche, Polygon (its older USDC.e) and OP Mainnet. USDC only with Base.</li>
         <li>ETH with Ethereum and Base. It arrives on Core as WETH and is turned back into ETH when it leaves.</li>
         <li>The bridge fee is paid in the coin of the chain you send from: ETH, BNB, AVAX, POL, or CORE when leaving Core. It is the same whatever the amount, so small transfers cost more in proportion. What isn't used is refunded.</li>
+        <li>The bridge does not carry CORE itself. Send CORE and Mango swaps it on ArcherSwap first (at most 1% below the quoted price), then bridges the USDT, USDC or ETH you chose. Mango's fee is taken once. If only the swap goes through, the tokens are in your wallet on Core, ready to send.</li>
         <li>If your wallet holds less than 1 CORE, 2 CORE are sent along so you can pay network fees on Core.</li>
         <li>Leaving Core, a chain can only pay out what has been locked there. Mango shows the available amount and stops a transfer that is over it.</li>
         <li>Transfers go to your own address only. Smart-contract wallets are not supported on this route, because they may not exist at the same address on the other chain.</li>
@@ -5716,7 +5717,6 @@ export default function MangoBridge() {
                   onSent={handleCoreBridgeSent}
                   onArrived={handleCoreBridgeArrived}
                   onTradeCore={(address) => openCore(address, "sell")}
-                  onBuyBridged={(address) => openCore(address, "buy")}
                   ChainPicker={ChainDropdown}
                   fromOrder={coreBridgeOrder(bridgeFromChainOrder)}
                   toOrder={coreBridgeOrder(bridgeToChainOrder)}

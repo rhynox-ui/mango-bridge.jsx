@@ -13,7 +13,7 @@
 // Logic only, no React and no wallet.
 
 import { concat, encodeFunctionData, encodePacked, getAddress, pad, parseAbi, parseEventLogs, parseUnits } from "viem";
-import { CORE_CHAIN_ID, erc20Abi } from "./coreChain.js";
+import { buildCoreCalls, CORE_CHAIN_ID, CORE_GAS_RESERVE, erc20Abi, quoteCoreTrade } from "./coreChain.js";
 import { DEV_FEE_MAX_USD, DEV_FEE_PCT, DEV_FEE_WALLET } from "./devFeeWallets.js";
 
 export const CORE_SIDE = "0xA4218e1F39DA4AaDaC971066458Db56e901bcbdE";
@@ -128,6 +128,22 @@ export async function readExit(core, r) {
 /** What arrives, in the destination token's decimals. */
 export function receives(send, r, exitBps = 0) {
   return rescale(send - (send * BigInt(exitBps)) / 10_000n, r.src.decimals, r.dst.decimals);
+}
+
+// ---- CORE itself: the bridge doesn't carry it, so it is swapped on ArcherSwap in the same flow.
+export const CORE_SWAP_SLIPPAGE_BPS = 100;
+/** CORE that can be sent: what is left after the bridge fee and room for the network fees of both steps. */
+export const spendableCore = (native, lzFee, gas) => { const left = native - lzFee - gas * 2n - CORE_GAS_RESERVE; return left > 0n ? left : 0n; };
+/** CORE into the token that crosses. Mango's fee is taken once, on the transfer, so this swap is quoted without one. */
+export const quoteCoreIn = (client, sym, amountIn) => quoteCoreTrade({ client, side: "buy", token: CORE_TOKENS[sym].address, decimals: CORE_TOKENS[sym].decimals, symbol: CORE_TOKENS[sym].symbol, amountIn, slippageBps: CORE_SWAP_SLIPPAGE_BPS, wallet: DEV_FEE_WALLET });
+/** What arrives on Core, in CORE, once it is swapped there. An estimate: that swap is made later. */
+export const quoteCoreBack = (client, sym, amountIn, wallet) => quoteCoreTrade({ client, side: "sell", token: CORE_TOKENS[sym].address, decimals: CORE_TOKENS[sym].decimals, symbol: CORE_TOKENS[sym].symbol, amountIn, wallet });
+export const coreInCall = (quote, wallet, nowSeconds) => buildCoreCalls(quote, { from: wallet, nowSeconds })[0];
+const transferEvent = parseAbi(["event Transfer(address indexed from, address indexed to, uint256 value)"]);
+/** What the swap really paid out, from its own receipt. */
+export function swappedAmount(logs, token, wallet) {
+  const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+  return parseEventLogs({ abi: transferEvent, logs }).filter((l) => same(l.address, token) && same(l.args.to, wallet)).reduce((n, l) => n + l.args.value, 0n);
 }
 
 /** Approvals the transfer needs first. Core's bridge burns its own tokens, so leaving Core never needs one. */

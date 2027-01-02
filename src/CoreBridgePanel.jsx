@@ -7,8 +7,9 @@
 // transaction, asked for only after the transfer is confirmed. A transfer is
 // remembered on this device until it arrives, so closing the page loses nothing.
 //
-// The bridge carries USDT, USDC and ETH, not CORE itself. CORE is still in both
-// token lists: picking it (`value.core`) says which swap comes first or after.
+// The bridge carries USDT, USDC and ETH, not CORE itself. Picking CORE
+// (`value.core`) works all the same: leaving Core, it is swapped first and the
+// result is bridged, one after the other; going to Core, the swap comes after.
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { formatUnits, parseUnits } from "viem";
@@ -19,9 +20,9 @@ import { config } from "./wagmi.js";
 import { DEV_FEE_PCT } from "./devFeeWallets.js";
 import { AmountBox, BridgeCard, CtaButton, DetailRow, DetailsPanel, FeeRow, FlipArrow, FootNote, MaxButton } from "./swapUi.jsx";
 import { CORE_ORANGE, Overlay } from "./CoreTokens.jsx";
-import { CORE_CHAIN_ID, erc20Abi } from "./coreChain.js";
+import { CORE_CHAIN_ID, coreProblem, erc20Abi } from "./coreChain.js";
 import {
-  approvals, BRIDGE_CHAINS, bridgeCall, bridgeProblem, CORE_DROP, CORE_DROP_BELOW, CORE_TOKENS, deliveryStatus, feeCall, isContractWallet, readBridgeFee, readExit, receives, route, sentNumber, split, tokenLabel,
+  approvals, BRIDGE_CHAINS, bridgeCall, bridgeProblem, CORE_DROP, CORE_DROP_BELOW, CORE_TOKENS, coreInCall, deliveryStatus, feeCall, isContractWallet, quoteCoreBack, quoteCoreIn, readBridgeFee, readExit, receives, route, sentNumber, spendableCore, split, swappedAmount, tokenLabel,
 } from "./coreBridge.js";
 import { GAIN } from "./theme.js";
 
@@ -110,6 +111,27 @@ function useNumbers(r, account, tick) {
   return state.key === key ? state : { drop: 0n };
 }
 
+/** The CORE side of the trade: leaving Core, what CORE buys; going to Core, about how much CORE comes of it. */
+function useCoreQuote(sym, out, amountIn, account, tick) {
+  const key = amountIn ? `${sym}:${out}:${amountIn}:${account ?? ""}` : null;
+  const [state, setState] = useState({ key: null });
+  useEffect(() => {
+    if (!key) return undefined;
+    let gone = false;
+    async function load() {
+      try {
+        const core = clientFor(CORE_CHAIN_ID);
+        const quote = out ? await quoteCoreIn(core, sym, amountIn) : await quoteCoreBack(core, sym, amountIn, account);
+        if (!gone) setState({ key, quote });
+      } catch (e) { if (!gone) setState((s) => (s.key === key && s.quote ? s : { key, error: e?.shortMessage ? "The Core network did not answer. Try again in a moment." : /No ArcherSwap pool/.test(e.message) ? "This amount is too small" : e.message })); }
+    }
+    const first = setTimeout(load, 350);
+    const again = setInterval(() => document.visibilityState === "visible" && load(), 20_000);
+    return () => { gone = true; clearTimeout(first); clearInterval(again); };
+  }, [key, tick]); // eslint-disable-line react-hooks/exhaustive-deps
+  return state.key === key ? state : {};
+}
+
 function TokenSelect({ P, value, options, label, name = "Choose token", onChange, TokenIcon }) {
   const [open, setOpen] = useState(false);
   const box = useRef(null);
@@ -159,8 +181,10 @@ function Transfer({ P, t, chainName, onTradeCore, onDismiss }) {
   );
 }
 
-export default function CoreBridgePanel({ P, value, onChange, onPickFrom, onPickTo, onConnect, onSent, onArrived, onTradeCore, onBuyBridged, ChainPicker, fromOrder, toOrder, TokenIcon, chainName, ethUsd }) {
+export default function CoreBridgePanel({ P, value, onChange, onPickFrom, onPickTo, onConnect, onSent, onArrived, onTradeCore, ChainPicker, fromOrder, toOrder, TokenIcon, chainName, ethUsd }) {
   const { chain, out } = value;
+  const fromCore = out && !!value.core; // CORE is what the person sends
+  const toCore = !out && !!value.core; // CORE is what they want in the end
   const { address: account } = useAccount();
   const options = Object.keys(BRIDGE_CHAINS[chain].tokens);
   const [picked, setPicked] = useState("USDT");
@@ -176,22 +200,31 @@ export default function CoreBridgePanel({ P, value, onChange, onPickFrom, onPick
   const usd = sym === "ETH" ? ethUsd : 1;
   const { lzFee, gas, native, balance, exit, drop } = numbers;
 
-  useEffect(() => { setAmount(""); }, [chain, sym, out]);
+  const kept = useRef(null); // an amount to fill in after the token changes by itself
+  const sent = fromCore ? "CORE" : sym;
+  useEffect(() => { setAmount(kept.current ?? ""); kept.current = null; }, [chain, sent, out]);
 
-  const raw = useMemo(() => { try { const v = parseUnits(amount || "0", r.src.decimals); return v > 0n ? v : null; } catch { return null; } }, [amount, r]);
-  const parts = raw ? split(raw, r, usd, account) : null;
+  const sentDecimals = fromCore ? 18 : r.src.decimals;
+  const sentSymbol = fromCore ? "CORE" : r.src.symbol;
+  const raw = useMemo(() => { try { const v = parseUnits(amount || "0", sentDecimals); return v > 0n ? v : null; } catch { return null; } }, [amount, sentDecimals]);
+  const swap = useCoreQuote(sym, true, fromCore ? raw : null, null, tick);
+  const bridged = fromCore ? swap.quote?.out ?? null : raw; // how much of the crossing token there is
+  const parts = bridged ? split(bridged, r, usd, account) : null;
   const arriving = parts ? receives(parts.send, r, exit?.bps ?? 0) : null;
-  const spendable = balance == null ? null : !r.src.native ? balance : lzFee == null || gas == null ? null : balance > lzFee + gas ? balance - lzFee - gas : 0n;
+  const back = useCoreQuote(sym, false, toCore && arriving > 0n ? arriving : null, account, tick);
+  const held = fromCore ? native : balance;
+  const spendable = fromCore ? (native == null || lzFee == null || gas == null ? null : spendableCore(native, lzFee, gas)) : balance == null ? null : !r.src.native ? balance : lzFee == null || gas == null ? null : balance > lzFee + gas ? balance - lzFee - gas : 0n;
   const label = (s) => (s === "CORE" ? "CORE" : out ? CORE_TOKENS[s].symbol : tokenLabel(chain, s));
   const gotSymbol = r.dst.native ? "ETH" : r.dst.symbol;
   const feeText = lzFee == null ? "…" : `${text(lzFee, 18)} ${r.src.gas}`;
 
   const blocker = !account ? null
     : !raw ? "Enter an amount"
-      : !(parts.send > 0n) ? "This amount is too small"
-        : spendable != null && raw > spendable ? `Not enough ${r.src.symbol}`
+      : spendable != null && raw > spendable ? (fromCore && raw <= native ? `Keep ${feeText} for the bridge fee` : `Not enough ${sentSymbol}`)
+        : fromCore && !swap.quote ? swap.error ?? "Getting the price…"
+        : !(parts.send > 0n) ? "This amount is too small"
           : lzFee == null ? "Getting the bridge fee…"
-            : native != null && !r.src.native && native < lzFee ? `You need ${feeText} for the bridge fee`
+            : !fromCore && native != null && !r.src.native && native < lzFee ? `You need ${feeText} for the bridge fee`
               : out && !exit ? "Checking the bridge…"
                 : out && parts.send > exit.available ? `${chainName(chain)} can pay out at most ${text(exit.available, r.src.decimals)} ${r.dst.symbol} right now` : null;
 
@@ -208,15 +241,27 @@ export default function CoreBridgePanel({ P, value, onChange, onPickFrom, onPick
         out ? readExit(core, r) : null,
       ]);
       if (isContractWallet(code)) throw new Error("Your wallet is a smart contract, and it may not exist at the same address on the other chain. Use an ordinary wallet for this bridge.");
-      if (freshExit && parts.send > freshExit.available) throw new Error(`${chainName(chain)} can pay out at most ${text(freshExit.available, r.src.decimals)} ${r.dst.symbol} right now.`);
+      let coreSwap = null;
+      let { send, fee } = parts;
+      if (fromCore) {
+        coreSwap = await quoteCoreIn(core, sym, raw);
+        ({ send, fee } = split(coreSwap.out, r, usd, account));
+        if (!(send > 0n)) throw new Error("This amount is too small to bridge.");
+      }
+      if (freshExit && send > freshExit.available) throw new Error(`${chainName(chain)} can pay out at most ${text(freshExit.available, r.src.decimals)} ${r.dst.symbol} right now.`);
       const freshDrop = onCore != null && onCore < CORE_DROP_BELOW ? CORE_DROP : 0n;
-      const fee = await readBridgeFee(src, r, freshDrop, account);
-      const first = approvals(r, parts.send, allowance);
-      const plan = { r, account, ...parts, drop: freshDrop, lzFee: fee, first, arriving: receives(parts.send, r, freshExit?.bps ?? 0), entered: raw };
-      if (!first.length) await tryOut(plan);
+      const lz = await readBridgeFee(src, r, freshDrop, account);
+      const first = approvals(r, send, allowance);
+      const plan = { r, account, send, fee, drop: freshDrop, lzFee: lz, first, exitBps: freshExit?.bps ?? 0, arriving: receives(send, r, freshExit?.bps ?? 0), swap: coreSwap, usd };
+      if (coreSwap) {
+        const now = await src.getBalance({ address: account });
+        if (raw > spendableCore(now, lz, gas ?? 0n)) throw new Error(`Not enough CORE for this amount, the bridge fee (${text(lz, 18)} CORE) and the network fees.`);
+        const c = coreInCall(coreSwap, account, Math.floor(Date.now() / 1000));
+        await src.call({ account, to: c.to, data: c.data, value: c.value });
+      } else if (!first.length) await tryOut(plan);
       setConfirm({ status: "ready", plan });
     } catch (e) {
-      setConfirm({ status: "error", error: bridgeProblem(e, r.src.gas) ?? (e?.shortMessage ? "The bridge did not accept this transfer. Nothing was sent. Try again in a moment." : e.message) });
+      setConfirm({ status: "error", error: (fromCore ? coreProblem(e, r.src.symbol) : null) ?? bridgeProblem(e, r.src.gas) ?? (e?.shortMessage ? "The bridge did not accept this transfer. Nothing was sent. Try again in a moment." : e.message) });
     }
   }
   const callOf = (plan) => bridgeCall(plan.r, { send: plan.send, lzFee: plan.lzFee, drop: plan.drop, wallet: plan.account });
@@ -227,11 +272,23 @@ export default function CoreBridgePanel({ P, value, onChange, onPickFrom, onPick
     let { plan } = confirm;
     const src = clientFor(plan.r.src.chainId);
     const step = (s) => setConfirm((c) => ({ ...c, status: "signing", step: s }));
-    const total = plan.first.length + 1;
+    const total = plan.first.length + (plan.swap ? 2 : 1);
     let hash = null;
+    let got = null; // what the CORE became, once it is swapped
     try {
       step(`Switch your wallet to ${chainName(plan.r.src.chain)}`);
       await switchChain(config, { chainId: plan.r.src.chainId });
+      if (plan.swap) {
+        step(`Step 1 of ${total}: confirm the swap of CORE for ${plan.r.src.symbol} in your wallet`);
+        const h = await send(plan, coreInCall(plan.swap, plan.account, Math.floor(Date.now() / 1000)));
+        step("Waiting for the swap to confirm…");
+        const receipt = await src.waitForTransactionReceipt({ hash: h, timeout: 180_000 });
+        if (receipt.status !== "success") throw new Error("The price moved too much, so the swap didn't go through. Your CORE stayed with you; only the network fee was spent.");
+        got = swappedAmount(receipt.logs, plan.r.src.token, plan.account);
+        const now = split(got, plan.r, plan.usd, plan.account);
+        plan = { ...plan, ...now, arriving: receives(now.send, plan.r, plan.exitBps) };
+        setConfirm((c) => ({ ...c, plan }));
+      }
       for (const [i, c] of plan.first.entries()) {
         step(`Step ${i + 1} of ${total}: allow ${plan.r.src.symbol} in your wallet`);
         const h = await send(plan, c);
@@ -239,8 +296,8 @@ export default function CoreBridgePanel({ P, value, onChange, onPickFrom, onPick
         const receipt = await src.waitForTransactionReceipt({ hash: h, timeout: 180_000 });
         if (receipt.status !== "success") throw new Error("The approval failed, so nothing was bridged.");
       }
-      if (plan.first.length) {
-        // The fee can move while the approval confirms, and some nodes see the approval a moment later.
+      if (plan.first.length || plan.swap) {
+        // The fee can move while the step before confirms, and some nodes see that step a moment later.
         for (let n = 0; ; n++) {
           try { plan = { ...plan, lzFee: await readBridgeFee(src, plan.r, plan.drop, plan.account) }; await tryOut(plan); break; } catch (e) {
             const why = bridgeProblem(e, plan.r.src.gas);
@@ -266,11 +323,21 @@ export default function CoreBridgePanel({ P, value, onChange, onPickFrom, onPick
       }
     } catch (e) {
       // Once the transfer is out, its own card says how it goes.
-      if (!hash) setConfirm((c) => ({ ...c, status: "error", error: bridgeProblem(e, plan.r.src.gas) ?? (e?.shortMessage || e?.message || "The wallet couldn't send this.") }));
+      if (!hash) {
+        const why = bridgeProblem(e, plan.r.src.gas) ?? (plan.swap && !got ? coreProblem(e, plan.r.src.symbol) : null) ?? (e?.shortMessage || e?.message || "The wallet couldn't send this.");
+        if (got) {
+          // The swap is done, the transfer isn't: leave the form ready to send what the person now holds.
+          const held = formatUnits(got, plan.r.src.decimals);
+          kept.current = held;
+          onChange({ chain, out });
+          setTick((t) => t + 1);
+          setConfirm((c) => ({ ...c, status: "error", error: `The swap worked: you now have ${text(got, plan.r.src.decimals)} ${plan.r.src.symbol} on Core. The transfer wasn't sent. Close this and tap Bridge to send it. (${why.replace(" Nothing was sent.", "")})` }));
+        } else setConfirm((c) => ({ ...c, status: "error", error: why }));
+      }
     } finally { setNote(null); }
   }
 
-  const balanceText = account ? (balance == null ? "Loading balance…" : `Balance: ${text(balance, r.src.decimals)} ${r.src.symbol}`) : "";
+  const balanceText = account ? (held == null ? "Loading balance…" : `Balance: ${text(held, sentDecimals)} ${sentSymbol}`) : "";
   const plan = confirm?.plan;
   const shownTransfers = transfers.list.filter((t) => Date.now() - t.at < 7 * DAY).slice(0, 4);
 
@@ -280,8 +347,8 @@ export default function CoreBridgePanel({ P, value, onChange, onPickFrom, onPick
         <div className="flex items-center justify-between mb-3"><ChainPicker value={out ? "core" : chain} onChange={onPickFrom} P={P} chainOrder={fromOrder} /></div>
         <AmountBox P={P} danger={!!raw && spendable != null && raw > spendable}>
           <input value={amount} onChange={(e) => { const v = e.target.value.replace(",", "."); if (/^\d*\.?\d*$/.test(v)) setAmount(v); }} placeholder="0" inputMode="decimal" aria-label="Amount to bridge" className="font-display bg-transparent font-semibold w-full min-w-0" style={{ color: P.textPrimary, fontSize: amount.length > 12 ? 16 : 24 }} />
-          <MaxButton P={P} disabled={spendable == null} onClick={() => setAmount(formatUnits(spendable, r.src.decimals))} />
-          <TokenSelect P={P} value={sym} options={out ? ["CORE", ...options] : options} label={label} onChange={(s) => { onChange({ chain, out, core: s === "CORE" }); if (s !== "CORE") setPicked(s); }} TokenIcon={TokenIcon} />
+          <MaxButton P={P} disabled={spendable == null} onClick={() => setAmount(formatUnits(spendable, sentDecimals))} />
+          <TokenSelect P={P} value={sent} options={out ? ["CORE", ...options] : options} label={label} onChange={(s) => { onChange({ chain, out, core: s === "CORE" }); if (s !== "CORE") setPicked(s); }} TokenIcon={TokenIcon} />
         </AmountBox>
       </BridgeCard>
 
@@ -290,10 +357,11 @@ export default function CoreBridgePanel({ P, value, onChange, onPickFrom, onPick
       <BridgeCard P={P} label="You receive" className="rounded-2xl p-4 mt-3 shadow-sm">
         <div className="flex items-center justify-between mb-3"><ChainPicker value={out ? chain : "core"} onChange={onPickTo} P={P} chainOrder={toOrder} /></div>
         <AmountBox P={P}>
-          <span className="font-display text-[24px] font-semibold truncate" style={{ color: arriving ? P.textPrimary : P.textMuted }}>{arriving ? text(arriving, r.dst.decimals) : "0"}</span>
-          {out
-            ? <span className="flex items-center gap-1.5 pl-2 pr-3 py-1.5 rounded-full shrink-0" style={{ background: P.pillBg }}><TokenIcon symbol={sym} size={18} /><span className="text-[14px] font-semibold" style={{ color: P.textPrimary }}>{gotSymbol}</span></span>
-            : <TokenSelect P={P} value={sym} options={["CORE", sym]} label={(s) => (s === "CORE" ? "CORE" : gotSymbol)} name="Choose token to receive" onChange={(s) => onChange({ chain, out, core: s === "CORE" })} TokenIcon={TokenIcon} />}
+          <span className="font-display text-[24px] font-semibold truncate" style={{ color: arriving ? P.textPrimary : P.textMuted }}>{toCore ? (back.quote ? `≈ ${text(back.quote.out, 18)}` : arriving ? "…" : "0") : arriving ? text(arriving, r.dst.decimals) : "0"}</span>
+          {fromCore
+            ? <TokenSelect P={P} value={sym} options={options} label={(s) => tokenLabel(chain, s)} name="Choose token to receive" onChange={setPicked} TokenIcon={TokenIcon} />
+            : out ? <span className="flex items-center gap-1.5 pl-2 pr-3 py-1.5 rounded-full shrink-0" style={{ background: P.pillBg }}><TokenIcon symbol={sym} size={18} /><span className="text-[14px] font-semibold" style={{ color: P.textPrimary }}>{gotSymbol}</span></span>
+            : <TokenSelect P={P} value={toCore ? "CORE" : sym} options={["CORE", sym]} label={(s) => (s === "CORE" ? "CORE" : gotSymbol)} name="Choose token to receive" onChange={(s) => onChange({ chain, out, core: s === "CORE" })} TokenIcon={TokenIcon} />}
         </AmountBox>
         {drop > 0n && <div className="text-[12px] mt-2" style={{ color: P.textSecondary }}>Plus {text(drop, 18)} CORE, so you can pay network fees on Core.</div>}
       </BridgeCard>
@@ -302,10 +370,10 @@ export default function CoreBridgePanel({ P, value, onChange, onPickFrom, onPick
         <div className="mt-3 rounded-xl px-3.5 py-3 text-[12.5px] flex flex-col gap-2" style={{ background: P.input, border: `1px solid ${CORE_ORANGE}`, color: P.textPrimary }}>
           {out
             ? <>
-              <div>CORE can't cross the bridge itself. Swap it for {r.src.symbol} first, then bridge that to {chainName(chain)}.</div>
-              <button onClick={() => onBuyBridged(CORE_TOKENS[sym].address.toLowerCase())} className="self-start px-3.5 py-1.5 rounded-full text-[12.5px] font-semibold" style={{ background: P.ctaBg, color: P.ctaText }}>Swap CORE for {r.src.symbol}</button>
+              <div>Two steps, one after the other: your CORE is swapped for {r.src.symbol}, then the {r.src.symbol} goes to {chainName(chain)}. Your wallet asks for each.</div>
+              {swap.quote?.impactBps > 300 && <div style={{ color: swap.quote.impactBps > 1500 ? LOSS : P.warningText }}>This amount moves the price by {(swap.quote.impactBps / 100).toFixed(1)}%. A smaller one gets a better price.</div>}
             </>
-            : <div>To get CORE: your {gotSymbol} arrives on Core first. Then tap "Swap it for CORE" here to turn it into CORE.</div>}
+            : <div>Your {gotSymbol} arrives on Core first. Then tap "Swap it for CORE" here to turn it into CORE. The amount is an estimate: that swap uses the price of the moment.</div>}
         </div>
       )}
 
@@ -332,8 +400,9 @@ export default function CoreBridgePanel({ P, value, onChange, onPickFrom, onPick
             {confirm.status === "checking" && <div className="text-[13px]" style={{ color: P.textSecondary }}>Checking the bridge…</div>}
             {plan && confirm.status !== "error" && (
               <div className="flex flex-col gap-2">
-                <DetailRow P={P} label="You send">{text(plan.send + plan.fee, r.src.decimals)} {r.src.symbol}</DetailRow>
-                <DetailRow P={P} label="You receive">{text(plan.arriving, r.dst.decimals)} {gotSymbol}</DetailRow>
+                {plan.swap && <DetailRow P={P} label="You swap">{text(plan.swap.amountIn, 18)} CORE</DetailRow>}
+                <DetailRow P={P} label={plan.swap ? "Then you send" : "You send"}>{plan.swap && confirm.status === "ready" ? "≈ " : ""}{text(plan.send + plan.fee, r.src.decimals)} {r.src.symbol}</DetailRow>
+                <DetailRow P={P} label="You receive">{plan.swap && confirm.status === "ready" ? "≈ " : ""}{text(plan.arriving, r.dst.decimals)} {gotSymbol}</DetailRow>
                 {plan.drop > 0n && <DetailRow P={P} label="Also">{text(plan.drop, 18)} CORE for network fees</DetailRow>}
                 <DetailRow P={P} label="Bridge fee">{text(plan.lzFee, 18)} {r.src.gas}</DetailRow>
                 <DetailRow P={P} label="Mango fee">{plan.fee > 0n ? `${text(plan.fee, r.src.decimals)} ${r.src.symbol}` : "None"}</DetailRow>
@@ -344,7 +413,7 @@ export default function CoreBridgePanel({ P, value, onChange, onPickFrom, onPick
             {confirm.status === "error" && <div className="text-[13px]" style={{ color: LOSS }}>{confirm.error}</div>}
             <div className="flex gap-2">
               {confirm.status !== "signing" && <button onClick={() => setConfirm(null)} className="flex-1 py-2.5 rounded-full text-[13.5px] font-semibold" style={{ background: P.pillBg, color: P.textPrimary }}>{confirm.status === "error" ? "Close" : "Cancel"}</button>}
-              {confirm.status === "ready" && <button onClick={sign} className="flex-1 py-2.5 rounded-full text-[13.5px] font-semibold" style={{ background: P.ctaBg, color: P.ctaText }}>Bridge now</button>}
+              {confirm.status === "ready" && <button onClick={sign} className="flex-1 py-2.5 rounded-full text-[13.5px] font-semibold" style={{ background: P.ctaBg, color: P.ctaText }}>{plan.swap ? "Swap and bridge" : "Bridge now"}</button>}
             </div>
           </div>
         </Overlay>
